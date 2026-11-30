@@ -21,8 +21,15 @@ public class AlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        // "Ausschalten" aus der Statusleiste: Wecker abmelden, Symbol verschwindet
+        if (AlarmScheduler.ACTION_OFF.equals(intent.getAction())) {
+            AlarmScheduler.cancel(context);
+            return;
+        }
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
+        // Jetzt klingelt es: das Symbol "Wecker gestellt" wird nicht mehr gebraucht
+        if ("ring".equals(phase)) AlarmScheduler.hideStatus(context);
 
         // Kurz wach bleiben, bis die App im Vordergrund ist
         PowerManager power = context.getSystemService(PowerManager.class);

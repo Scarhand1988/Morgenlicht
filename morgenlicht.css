@@ -19,6 +19,8 @@ h2{font-size:16px;font-weight:600}
 .banner{background:#2a2b33;border:1px solid var(--chip-on-line);border-radius:16px;padding:14px;margin-top:18px}
 .banner p{font-size:14px}
 .banner-actions{display:grid;grid-template-columns:1.3fr 1fr;gap:8px;margin-top:12px}
+.banner.armed .hint{margin-top:6px}
+.banner.armed .banner-actions{grid-template-columns:1fr}
 
 .landscape{position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(180deg,#4b5571 0%,#7d6178 42%,#c98670 74%,#e3a074 88%);border-radius:24px;margin:18px 0 14px;padding:20px 14px 16px;min-height:340px;display:flex;flex-direction:column;align-items:center;text-align:center}
 .sun{position:absolute;z-index:-2;left:50%;bottom:7%;width:112px;margin-left:-56px;aspect-ratio:1;border-radius:50%;background:#ffdca6;box-shadow:0 0 70px 18px #ffcf8f88;animation:rise 2.6s cubic-bezier(.2,.7,.2,1) both}
@@ -130,7 +132,7 @@ dialog h3{font-size:15px;margin-top:18px}
 @media (min-width:860px){
   main{max-width:1080px;padding-left:28px;padding-right:28px;display:grid;grid-template-columns:minmax(0,1.7fr) minmax(310px,1fr);grid-template-areas:"top top" "resume resume" "days lead" "hero sound" "hero more" "actions more";gap:16px 18px;align-items:start}
   .top{grid-area:top}
-  #resume{grid-area:resume;margin:0}
+  #resume,#armed{grid-area:resume;margin:0}
   .panel{margin:0}
   .landscape{grid-area:hero;align-self:stretch;margin:0;min-height:400px;align-items:flex-end;text-align:right;padding:30px 40px 26px}
   .landscape .sun{left:38%;bottom:14%;width:150px;margin-left:-75px}

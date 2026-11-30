@@ -3,6 +3,13 @@
   'use strict';
   var KEY = 'morgenlicht-lang';
   var EN = {
+ "Wecker ist gestellt": "Alarm is set",
+ ", danach ist das Handy wieder frei.": ", then your phone is free again.",
+ "Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.": "Your phone stays free: keep using it or lock it. An alarm icon appears at the top.",
+ "Du kannst das Handy ganz normal weiter benutzen. Oben in der Statusleiste zeigt ein Wecker-Symbol, dass der Wecker gestellt ist.": "You can keep using your phone as usual. An alarm icon in the status bar at the top shows that the alarm is set.",
+ "Wecker gestellt: ": "Alarm set: ",
+ "Der Wecker konnte nicht beim System angemeldet werden.": "The alarm could not be registered with the system.",
+ "Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.": "Alarm set. You can keep using your phone as usual.",
  "Lichtwecker im Browser: Sonnenaufgang auf dem Display und sanfte Naturtöne.": "Light alarm clock: a sunrise on your screen and gentle nature sounds.",
  "Sanft aufwachen mit Licht und Naturtönen.": "Wake up gently with light and nature sounds.",
  "Gestellter Wecker": "Alarm that is set",

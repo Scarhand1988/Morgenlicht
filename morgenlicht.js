@@ -611,6 +611,33 @@ function planNextAlarm(reason) {
     } else alarmNative.cancel();
   } catch {}
 }
+/** Android-App: Hinweis „Wecker gestellt“ mit Ausschalten-Knopf; das Handy bleibt frei benutzbar */
+function showArmed() {
+  if (!alarmNative) return;
+  let plan = {};
+  try { plan = JSON.parse(alarmNative.getPlan()); } catch {}
+  const armed = !currentRun && Number.isFinite(plan.end) && plan.end > Date.now();
+  $('armed').hidden = !armed;
+  if (!armed) return;
+  const now = Date.now();
+  let text = t('Wecker gestellt: ') + Z.dayWord(plan.end, now, false) + t(' um ') + fmtTime.format(plan.end);
+  if (plan.start && plan.start < plan.end) text += t(' · Licht ab ') + fmtTime.format(plan.start);
+  if (days.length) text += ' · ' + Z.daysSummary(days);
+  setText('armedText', text);
+}
+/** Android-App: Wecker nur beim System anmelden – keine Nachtansicht, die das Handy blockiert */
+function armNative() {
+  const now = Date.now(), p = Z.plan(settingsNow(), now);
+  try { alarmNative.schedule(p.start, p.end); } catch {
+    status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    return;
+  }
+  clearRun();
+  status.textContent = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
+  showArmed();
+  // Einschlaflicht bleibt möglich; es lässt sich jederzeit mit einem Tipp beenden
+  if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
+}
 /** Der Wecker hat die App geöffnet: Licht und Ton laufen ohne Tippen weiter */
 window.morgenlichtAlarmLaunch = function () {
   if (!alarmNative || currentRun || starting) return;
@@ -650,6 +677,7 @@ function finish(reason) {
     showAgenda();
   }
   updateOverview();
+  showArmed();
   run.trigger?.focus();
 }
 async function start(opts, trigger) {
@@ -695,6 +723,7 @@ async function start(opts, trigger) {
     snoozeMs:opts.preview ? 5000 : Number(snoozeSel.value) * 60000
   };
   $('resume').hidden = true;
+  if (!opts.sleepOnly) $('armed').hidden = true;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
   if (!simple && alarmNative) { try { alarmNative.schedule(currentRun.start, currentRun.end); } catch {} }
@@ -708,14 +737,15 @@ async function start(opts, trigger) {
 function fillChecklist() {
   const items = [];
   const charge = t('Ladekabel anschließen – das Display bleibt die ganze Nacht an.');
-  items.push(battery ? (battery.charging ? ['ok', t('Ladekabel ist angeschlossen.')] : ['warn', charge]) : ['', charge]);
   if (alarmNative) {
     items.push(['ok', t('Der Wecker wird beim System angemeldet und startet Licht und Ton auch bei gesperrtem Handy.')]);
+    items.push(['ok', t('Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.')]);
     items.push(...systemWarnings());
     items.push(['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
     fillList($('checklist'), items);
     return;
   }
+  items.push(battery ? (battery.charging ? ['ok', t('Ladekabel ist angeschlossen.')] : ['warn', charge]) : ['', charge]);
   items.push(canWakeLock
     ? ['ok', t('Dieser Browser kann das Display wach halten.')]
     : ['warn', t('Dieser Browser kann das Display nicht sicher wach halten. Stell die automatische Bildschirmsperre in den Handy-Einstellungen ab.')]);
@@ -762,7 +792,7 @@ function openConfirm() {
   sleepLine.replaceChildren(t('Schlafdauer bis zum Wecken: '), Object.assign(document.createElement('strong'), {textContent:Z.fmtIn(p.end - now)}));
   const notes = [];
   if (p.shortened) notes.push(t('Bis zur Weckzeit ist weniger Zeit als der Lichtvorlauf – das Licht beginnt sofort und wird entsprechend schneller hell.'));
-  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + t(', danach die dunkle Nachtanzeige.'));
+  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
   if (days.length) notes.push(alarmNative ? t('Der Wecker wiederholt sich automatisch an den gewählten Tagen.') : t('Im Browser musst du den Wecker trotz Wiederholung jeden Abend neu stellen.'));
   $('confirmNote').hidden = !notes.length;
   setText('confirmNote', notes.join(' '));
@@ -953,7 +983,11 @@ $('arm').addEventListener('click', openConfirm);
 $('confirmCancel').addEventListener('click', () => confirmDlg.close());
 $('confirmGo').addEventListener('click', () => {
   confirmDlg.close();
-  if (alarmNative) { try { alarmNative.requestNotifications(); } catch {} }
+  if (alarmNative) {
+    try { alarmNative.requestNotifications(); } catch {}
+    armNative();
+    return;
+  }
   start({}, $('arm'));
 });
 $('flashBtn').addEventListener('click', showFlash);
@@ -970,6 +1004,12 @@ $('diagCopy').addEventListener('click', async () => {
 $('snoozeBtn').addEventListener('click', snooze);
 holdToConfirm($('awakeBtn'), 1200, () => finish('awake'), isAlarmRun);
 holdToConfirm($('stop'), 1500, () => finish(currentRun?.preview ? 'preview' : 'off'), isAlarmRun);
+$('armedOff').addEventListener('click', () => {
+  try { alarmNative?.cancel(); } catch {}
+  clearRun();
+  showArmed();
+  status.textContent = t('Wecker ausgeschaltet.');
+});
 $('resumeGo').addEventListener('click', () => { if (savedRun) start({saved:savedRun}, $('arm')); });
 $('resumeDrop').addEventListener('click', () => { clearRun(); savedRun = null; $('resume').hidden = true; $('arm').focus(); });
 stage.addEventListener('pointerdown', () => {
@@ -980,7 +1020,7 @@ stage.addEventListener('click', event => {
   toggleControls();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!currentRun) { updateOverview(); return; }
+  if (!currentRun) { updateOverview(); if (!document.hidden) showArmed(); return; }
   if (document.hidden) { if (isAlarmRun()) currentRun.wasHidden = true; return; }
   render();
   void keepScreenOn();
@@ -1002,6 +1042,7 @@ setInterval(() => { if (!currentRun) updateOverview(); }, 30000);
 
 savedRun = loadSavedRun();
 if (alarmNative) { try { if (alarmNative.consumeLaunch()) window.morgenlichtAlarmLaunch(); } catch {} }
+showArmed();
 if (savedRun && !currentRun && !starting && !alarmNative) {
   const now = Date.now();
   const when = Z.dayWord(savedRun.end, now, false) + t(' um ') + fmtTime.format(savedRun.end);
