@@ -24,7 +24,10 @@ final class AlarmScheduler {
     static final String ACTION = "de.scarhand.morgenlicht.ALARM";
     static final String EXTRA_PHASE = "alarm_phase";
     static final String ACTION_OFF = "de.scarhand.morgenlicht.OFF";
-    private static final String STATUS_CHANNEL = "wecker_status";
+    // Eigener Kanal mit normaler Wichtigkeit (ohne Ton): Nur so zeigt Android das Symbol oben in der Statusleiste.
+    // "Lautlose" Benachrichtigungen blendet das Pixel dort standardmäßig aus.
+    private static final String STATUS_CHANNEL = "wecker_symbol";
+    private static final String OLD_STATUS_CHANNEL = "wecker_status";
     static final int STATUS_ID = 8;
     private static final String PREFS = "alarm";
     private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14;
@@ -68,13 +71,14 @@ final class AlarmScheduler {
         if (manager == null) return;
         boolean german = "de".equals(Locale.getDefault().getLanguage());
         NotificationChannel channel = new NotificationChannel(STATUS_CHANNEL,
-                german ? "Wecker gestellt" : "Alarm set", NotificationManager.IMPORTANCE_LOW);
+                german ? "Wecker gestellt" : "Alarm set", NotificationManager.IMPORTANCE_DEFAULT);
         channel.setDescription(german ? "Zeigt oben ein Symbol, solange der Wecker gestellt ist"
                 : "Shows an icon at the top while the alarm is set");
         channel.setShowBadge(false);
         channel.setSound(null, null);
         channel.enableVibration(false);
         manager.createNotificationChannel(channel);
+        manager.deleteNotificationChannel(OLD_STATUS_CHANNEL);
 
         String time = DateFormat.getTimeFormat(context).format(new Date(end));
         String text = dayWord(end, german) + " " + (german ? "um " : "at ") + time;
