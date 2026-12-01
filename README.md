@@ -39,4 +39,15 @@ The APK is built on demand by `.github/workflows/android-apk.yml` (*Actions → 
 
 ## Android: signing key / Signaturschlüssel
 
-If the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and `KEY_PASSWORD` exist, the workflow signs the APK with them. Without them it uses the public key in `android/morgenlicht.keystore`. Switching from one key to the other requires uninstalling the app once.
+The APK is signed only with a secret key stored in the repository secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD` and `KEY_ALIAS` (`KEY_PASSWORD` is optional and must equal `KEYSTORE_PASSWORD`). There is no key in the repository; without the secrets the build stops.
+/ Die APK wird nur mit einem geheimen Schlüssel aus den Repository-Secrets signiert. Im Repo liegt kein Schlüssel; fehlen die Secrets, bricht der Bau ab.
+
+**One-time setup / Einmalige Einrichtung:**
+1. *Settings → Secrets and variables → Actions*: create `KEYSTORE_PASSWORD` (random, at least 20 characters, also save it in your password manager) and `KEY_ALIAS` (e.g. `sunriseclock`).
+2. *Actions → Signaturschlüssel erzeugen (einmalig) → Run workflow*. The workflow refuses to run if `KEYSTORE_BASE64` already exists.
+3. Download the artifact `signaturschluessel` (available for 1 day). Save `sunriseclock.p12` in your password manager and paste the whole content of `KEYSTORE_BASE64.txt` into a new secret `KEYSTORE_BASE64`.
+4. Build the APK as usual.
+
+Without the key file and password no further updates can be published. / Ohne Schlüsseldatei und Passwort lassen sich keine Updates mehr veröffentlichen.
+
+Apps installed before the switch (signed with the former public key) must be uninstalled once; the settings are lost. / Vor dem Wechsel installierte Apps (alter, öffentlicher Schlüssel) müssen einmal deinstalliert werden; die Einstellungen gehen dabei verloren.

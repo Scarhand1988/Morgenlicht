@@ -1,2 +1,8 @@
 Morgenlicht.vorher.html
 node_modules/
+
+# Signaturschlüssel nie ins Repo
+*.keystore
+*.jks
+*.p12
+KEYSTORE_BASE64.txt
