@@ -284,6 +284,30 @@ async function loadCustom() {
   catch { throw new Error('custom'); }
 }
 
+/** Android-App: Weckton über den Wecker-Kanal starten; false, wenn die Seite selbst spielen muss */
+function nativeAlarmStart(opts) {
+  if (!alarmNative || typeof alarmNative.startSound !== 'function') return false;
+  stopSound();
+  let asset = RECORDINGS[selected] || RECORDINGS.sea;
+  if (selected === 'custom') {
+    let stored = '';
+    try { stored = alarmNative.customName(); } catch {}
+    asset = customInfo && stored === customInfo.name ? 'custom' : RECORDINGS.sea;
+  }
+  try { return !!alarmNative.startSound(asset, volume(), opts.from || 0, !!opts.repeat, !!opts.preview); } catch { return false; }
+}
+/** Android-App: eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn spielen kann */
+function syncCustomNative() {
+  if (!alarmNative || typeof alarmNative.saveCustom !== 'function' || !customInfo?.blob) return;
+  try { if (alarmNative.customName() === customInfo.name) return; } catch { return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const data = String(reader.result || '');
+    const comma = data.indexOf(',');
+    if (comma > 0) { try { alarmNative.saveCustom(customInfo.name, data.slice(comma + 1)); } catch {} }
+  };
+  reader.readAsDataURL(customInfo.blob);
+}
 function startPlayback(mode, opts = {}) {
   stopSound();
   const ac = context, now = ac.currentTime, v = volume();
@@ -323,6 +347,7 @@ function startPlayback(mode, opts = {}) {
 }
 function stopSound() {
   clearTimeout(sampleTimer);
+  if (alarmNative && typeof alarmNative.stopSound === 'function') { try { alarmNative.stopSound(); } catch {} }
   listen.textContent = t('Ton anhören');
   if (!playback) return;
   playback.timers.forEach(id => { clearTimeout(id); clearInterval(id); });
@@ -331,6 +356,7 @@ function stopSound() {
   playback = null;
 }
 function startVibration() {
+  if (alarmNative && typeof alarmNative.vibrate === 'function') { try { alarmNative.vibrate(true); return; } catch {} }
   if (!canVibrate) return;
   const buzz = () => navigator.vibrate([700, 500, 700]);
   buzz();
@@ -340,11 +366,12 @@ function startVibration() {
 function stopVibration() {
   clearInterval(vibTimer);
   vibTimer = null;
+  if (alarmNative && typeof alarmNative.vibrate === 'function') { try { alarmNative.vibrate(false); } catch {} }
   if (canVibrate) navigator.vibrate(0);
 }
 function updateAudioHint() {
   const run = currentRun;
-  $('audioHint').hidden = !(run && run.ringing && context && context.state !== 'running');
+  $('audioHint').hidden = !(run && run.ringing && !run.nativeSound && context && context.state !== 'running');
 }
 
 /* ---------- Licht ---------- */
@@ -406,7 +433,10 @@ function startRing(run, now) {
   run.ringing = true;
   run.ringSince = now;
   stage.classList.remove('show-controls');
-  startPlayback('alarm', {preview:run.preview, repeat:run.ringCount > 0, from:run.dawnStarted ? volume() * 0.2 : 0});
+  const soundOpts = {preview:run.preview, repeat:run.ringCount > 0, from:run.dawnStarted ? volume() * 0.2 : 0};
+  // Android-App: Weckton über den Wecker-Kanal, damit er auch bei lautlos klingelt
+  run.nativeSound = nativeAlarmStart(soundOpts);
+  if (!run.nativeSound) startPlayback('alarm', soundOpts);
   void ensureAudioRunning().then(updateAudioHint);
   if (run.vibrate) startVibration();
 }
@@ -740,6 +770,7 @@ function fillChecklist() {
   if (alarmNative) {
     items.push(['ok', t('Der Wecker wird beim System angemeldet und startet Licht und Ton auch bei gesperrtem Handy.')]);
     items.push(['ok', t('Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.')]);
+    if (typeof alarmNative.startSound === 'function') items.push(['ok', t('Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.')]);
     items.push(...systemWarnings());
     items.push(['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
     fillList($('checklist'), items);
@@ -762,7 +793,8 @@ function systemWarnings() {
   if (s.exactAlarm === false) rows.push(['warn', t('Exakte Alarme sind nicht erlaubt – der Sonnenaufgang startet evtl. zu spät.'), 'exact']);
   if (s.notifications === false) rows.push(['warn', t('Benachrichtigungen sind aus – ohne sie kann der Wecker die App nicht öffnen.'), 'notifications']);
   if (s.fullScreen === false) rows.push(['warn', t('Vollbild-Benachrichtigungen sind nicht erlaubt – bei gesperrtem Handy öffnet sich die App nicht von selbst.'), 'fullscreen']);
-  if (Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
+  if (s.alarmChannel && Number.isFinite(s.alarmVolume) && s.alarmVolume < 20) rows.push(['warn', t('Die Wecker-Lautstärke ist sehr niedrig (') + s.alarmVolume + t(' %). Der Weckton läuft darüber.')]);
+  if (!s.alarmChannel && Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
   if (s.batteryFree === false) rows.push(['', t('Tipp: Nimm Sunrise Clock von der Akku-Optimierung aus, damit Android den Wecker nicht verzögert.'), 'battery']);
   if (!rows.length && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
   return rows;
@@ -961,6 +993,7 @@ customFile.addEventListener('change', async () => {
   selected = 'custom';
   updateSelection();
   save();
+  syncCustomNative();
   try { await dbSet('custom', customInfo); status.textContent = t('Eigener Ton übernommen und an die Lautstärke angeglichen.'); }
   catch { status.textContent = t('Eigener Ton übernommen, aber nur bis zum Neuladen der Seite.'); }
 });
@@ -1055,7 +1088,7 @@ if (savedRun && !currentRun && !starting && !alarmNative) {
 
 if ('indexedDB' in window) {
   dbGet('custom').then(record => {
-    if (record?.blob && record.name) customInfo = record;
+    if (record?.blob && record.name) { customInfo = record; syncCustomNative(); }
     else if (selected === 'custom') { selected = 'sea'; save(); }
     updateSelection();
   }).catch(() => { if (selected === 'custom') { selected = 'sea'; updateSelection(); } });

@@ -41,6 +41,11 @@ android {
         targetCompatibility JavaVersion.VERSION_17
     }
 
+    // Wecktöne unkomprimiert lassen, damit der Wecker-Kanal sie direkt abspielen kann
+    androidResources {
+        noCompress 'wav'
+    }
+
     lint {
         checkReleaseBuilds false
         abortOnError false
