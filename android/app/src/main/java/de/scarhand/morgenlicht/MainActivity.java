@@ -208,6 +208,10 @@ public class MainActivity extends Activity {
 
     @Override
     protected void onDestroy() {
+        if (isFinishing()) {
+            AlarmSound.stop();
+            AlarmSound.vibrate(this, false);
+        }
         if (fileCallback != null) {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
@@ -329,6 +333,43 @@ public class MainActivity extends Activity {
             AlarmScheduler.cancel(MainActivity.this);
         }
 
+        /** Weckton über den Wecker-Kanal (klingelt auch bei lautlos). false = Seite spielt selbst. */
+        @JavascriptInterface
+        public boolean startSound(String asset, double volume, double from, boolean repeat, boolean preview) {
+            return AlarmSound.start(MainActivity.this, asset, volume, from, repeat, preview);
+        }
+
+        @JavascriptInterface
+        public void stopSound() {
+            AlarmSound.stop();
+        }
+
+        @JavascriptInterface
+        public void vibrate(boolean on) {
+            AlarmSound.vibrate(MainActivity.this, on);
+        }
+
+        /** Name des gespeicherten eigenen Tons (leer, wenn keiner da ist). */
+        @JavascriptInterface
+        public String customName() {
+            return getSharedPreferences("alarm_sound", MODE_PRIVATE).getString("name", "");
+        }
+
+        /** Eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn abspielen kann. */
+        @JavascriptInterface
+        public boolean saveCustom(String name, String base64) {
+            try {
+                byte[] data = android.util.Base64.decode(base64, android.util.Base64.DEFAULT);
+                try (java.io.FileOutputStream out = new java.io.FileOutputStream(AlarmSound.customFile(MainActivity.this))) {
+                    out.write(data);
+                }
+                getSharedPreferences("alarm_sound", MODE_PRIVATE).edit().putString("name", name == null ? "" : name).apply();
+                return true;
+            } catch (Exception e) {
+                return false;
+            }
+        }
+
         /** Gibt true zurück, wenn der Wecker die App geöffnet hat (einmalig). */
         @JavascriptInterface
         public boolean consumeLaunch() {
@@ -365,8 +406,11 @@ public class MainActivity extends Activity {
                 boolean battery = power.isIgnoringBatteryOptimizations(getPackageName());
                 int max = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
                 int volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max;
+                int alarmMax = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM));
+                int alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM) * 100 / alarmMax;
                 return "{\"exactAlarm\":" + exact + ",\"notifications\":" + enabled + ",\"fullScreen\":" + full
-                        + ",\"batteryFree\":" + battery + ",\"mediaVolume\":" + volume + "}";
+                        + ",\"batteryFree\":" + battery + ",\"mediaVolume\":" + volume
+                        + ",\"alarmVolume\":" + alarmVolume + ",\"alarmChannel\":true}";
             } catch (RuntimeException e) {
                 return "{}";
             }

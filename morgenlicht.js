@@ -284,6 +284,30 @@ async function loadCustom() {
   catch { throw new Error('custom'); }
 }
 
+/** Android-App: Weckton über den Wecker-Kanal starten; false, wenn die Seite selbst spielen muss */
+function nativeAlarmStart(opts) {
+  if (!alarmNative || typeof alarmNative.startSound !== 'function') return false;
+  stopSound();
+  let asset = RECORDINGS[selected] || RECORDINGS.sea;
+  if (selected === 'custom') {
+    let stored = '';
+    try { stored = alarmNative.customName(); } catch {}
+    asset = customInfo && stored === customInfo.name ? 'custom' : RECORDINGS.sea;
+  }
+  try { return !!alarmNative.startSound(asset, volume(), opts.from || 0, !!opts.repeat, !!opts.preview); } catch { return false; }
+}
+/** Android-App: eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn spielen kann */
+function syncCustomNative() {
+  if (!alarmNative || typeof alarmNative.saveCustom !== 'function' || !customInfo?.blob) return;
+  try { if (alarmNative.customName() === customInfo.name) return; } catch { return; }
+  const reader = new FileReader();
+  reader.onload = () => {
+    const data = String(reader.result || '');
+    const comma = data.indexOf(',');
+    if (comma > 0) { try { alarmNative.saveCustom(customInfo.name, data.slice(comma + 1)); } catch {} }
+  };
+  reader.readAsDataURL(customInfo.blob);
+}
 function startPlayback(mode, opts = {}) {
   stopSound();
   const ac = context, now = ac.currentTime, v = volume();
@@ -323,6 +347,7 @@ function startPlayback(mode, opts = {}) {
 }
 function stopSound() {
   clearTimeout(sampleTimer);
+  if (alarmNative && typeof alarmNative.stopSound === 'function') { try { alarmNative.stopSound(); } catch {} }
   listen.textContent = t('Ton anhören');
   if (!playback) return;
   playback.timers.forEach(id => { clearTimeout(id); clearInterval(id); });
@@ -331,6 +356,7 @@ function stopSound() {
   playback = null;
 }
 function startVibration() {
+  if (alarmNative && typeof alarmNative.vibrate === 'function') { try { alarmNative.vibrate(true); return; } catch {} }
   if (!canVibrate) return;
   const buzz = () => navigator.vibrate([700, 500, 700]);
   buzz();
@@ -340,11 +366,12 @@ function startVibration() {
 function stopVibration() {
   clearInterval(vibTimer);
   vibTimer = null;
+  if (alarmNative && typeof alarmNative.vibrate === 'function') { try { alarmNative.vibrate(false); } catch {} }
   if (canVibrate) navigator.vibrate(0);
 }
 function updateAudioHint() {
   const run = currentRun;
-  $('audioHint').hidden = !(run && run.ringing && context && context.state !== 'running');
+  $('audioHint').hidden = !(run && run.ringing && !run.nativeSound && context && context.state !== 'running');
 }
 
 /* ---------- Licht ---------- */
@@ -406,7 +433,10 @@ function startRing(run, now) {
   run.ringing = true;
   run.ringSince = now;
   stage.classList.remove('show-controls');
-  startPlayback('alarm', {preview:run.preview, repeat:run.ringCount > 0, from:run.dawnStarted ? volume() * 0.2 : 0});
+  const soundOpts = {preview:run.preview, repeat:run.ringCount > 0, from:run.dawnStarted ? volume() * 0.2 : 0};
+  // Android-App: Weckton über den Wecker-Kanal, damit er auch bei lautlos klingelt
+  run.nativeSound = nativeAlarmStart(soundOpts);
+  if (!run.nativeSound) startPlayback('alarm', soundOpts);
   void ensureAudioRunning().then(updateAudioHint);
   if (run.vibrate) startVibration();
 }
@@ -611,6 +641,33 @@ function planNextAlarm(reason) {
     } else alarmNative.cancel();
   } catch {}
 }
+/** Android-App: Hinweis „Wecker gestellt“ mit Ausschalten-Knopf; das Handy bleibt frei benutzbar */
+function showArmed() {
+  if (!alarmNative) return;
+  let plan = {};
+  try { plan = JSON.parse(alarmNative.getPlan()); } catch {}
+  const armed = !currentRun && Number.isFinite(plan.end) && plan.end > Date.now();
+  $('armed').hidden = !armed;
+  if (!armed) return;
+  const now = Date.now();
+  let text = t('Wecker gestellt: ') + Z.dayWord(plan.end, now, false) + t(' um ') + fmtTime.format(plan.end);
+  if (plan.start && plan.start < plan.end) text += t(' · Licht ab ') + fmtTime.format(plan.start);
+  if (days.length) text += ' · ' + Z.daysSummary(days);
+  setText('armedText', text);
+}
+/** Android-App: Wecker nur beim System anmelden – keine Nachtansicht, die das Handy blockiert */
+function armNative() {
+  const now = Date.now(), p = Z.plan(settingsNow(), now);
+  try { alarmNative.schedule(p.start, p.end); } catch {
+    status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    return;
+  }
+  clearRun();
+  status.textContent = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
+  showArmed();
+  // Einschlaflicht bleibt möglich; es lässt sich jederzeit mit einem Tipp beenden
+  if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
+}
 /** Der Wecker hat die App geöffnet: Licht und Ton laufen ohne Tippen weiter */
 window.morgenlichtAlarmLaunch = function () {
   if (!alarmNative || currentRun || starting) return;
@@ -650,6 +707,7 @@ function finish(reason) {
     showAgenda();
   }
   updateOverview();
+  showArmed();
   run.trigger?.focus();
 }
 async function start(opts, trigger) {
@@ -695,6 +753,7 @@ async function start(opts, trigger) {
     snoozeMs:opts.preview ? 5000 : Number(snoozeSel.value) * 60000
   };
   $('resume').hidden = true;
+  if (!opts.sleepOnly) $('armed').hidden = true;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
   if (!simple && alarmNative) { try { alarmNative.schedule(currentRun.start, currentRun.end); } catch {} }
@@ -708,14 +767,16 @@ async function start(opts, trigger) {
 function fillChecklist() {
   const items = [];
   const charge = t('Ladekabel anschließen – das Display bleibt die ganze Nacht an.');
-  items.push(battery ? (battery.charging ? ['ok', t('Ladekabel ist angeschlossen.')] : ['warn', charge]) : ['', charge]);
   if (alarmNative) {
     items.push(['ok', t('Der Wecker wird beim System angemeldet und startet Licht und Ton auch bei gesperrtem Handy.')]);
+    items.push(['ok', t('Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.')]);
+    if (typeof alarmNative.startSound === 'function') items.push(['ok', t('Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.')]);
     items.push(...systemWarnings());
     items.push(['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
     fillList($('checklist'), items);
     return;
   }
+  items.push(battery ? (battery.charging ? ['ok', t('Ladekabel ist angeschlossen.')] : ['warn', charge]) : ['', charge]);
   items.push(canWakeLock
     ? ['ok', t('Dieser Browser kann das Display wach halten.')]
     : ['warn', t('Dieser Browser kann das Display nicht sicher wach halten. Stell die automatische Bildschirmsperre in den Handy-Einstellungen ab.')]);
@@ -732,7 +793,8 @@ function systemWarnings() {
   if (s.exactAlarm === false) rows.push(['warn', t('Exakte Alarme sind nicht erlaubt – der Sonnenaufgang startet evtl. zu spät.'), 'exact']);
   if (s.notifications === false) rows.push(['warn', t('Benachrichtigungen sind aus – ohne sie kann der Wecker die App nicht öffnen.'), 'notifications']);
   if (s.fullScreen === false) rows.push(['warn', t('Vollbild-Benachrichtigungen sind nicht erlaubt – bei gesperrtem Handy öffnet sich die App nicht von selbst.'), 'fullscreen']);
-  if (Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
+  if (s.alarmChannel && Number.isFinite(s.alarmVolume) && s.alarmVolume < 20) rows.push(['warn', t('Die Wecker-Lautstärke ist sehr niedrig (') + s.alarmVolume + t(' %). Der Weckton läuft darüber.')]);
+  if (!s.alarmChannel && Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
   if (s.batteryFree === false) rows.push(['', t('Tipp: Nimm Sunrise Clock von der Akku-Optimierung aus, damit Android den Wecker nicht verzögert.'), 'battery']);
   if (!rows.length && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
   return rows;
@@ -762,7 +824,7 @@ function openConfirm() {
   sleepLine.replaceChildren(t('Schlafdauer bis zum Wecken: '), Object.assign(document.createElement('strong'), {textContent:Z.fmtIn(p.end - now)}));
   const notes = [];
   if (p.shortened) notes.push(t('Bis zur Weckzeit ist weniger Zeit als der Lichtvorlauf – das Licht beginnt sofort und wird entsprechend schneller hell.'));
-  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + t(', danach die dunkle Nachtanzeige.'));
+  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
   if (days.length) notes.push(alarmNative ? t('Der Wecker wiederholt sich automatisch an den gewählten Tagen.') : t('Im Browser musst du den Wecker trotz Wiederholung jeden Abend neu stellen.'));
   $('confirmNote').hidden = !notes.length;
   setText('confirmNote', notes.join(' '));
@@ -931,6 +993,7 @@ customFile.addEventListener('change', async () => {
   selected = 'custom';
   updateSelection();
   save();
+  syncCustomNative();
   try { await dbSet('custom', customInfo); status.textContent = t('Eigener Ton übernommen und an die Lautstärke angeglichen.'); }
   catch { status.textContent = t('Eigener Ton übernommen, aber nur bis zum Neuladen der Seite.'); }
 });
@@ -953,7 +1016,11 @@ $('arm').addEventListener('click', openConfirm);
 $('confirmCancel').addEventListener('click', () => confirmDlg.close());
 $('confirmGo').addEventListener('click', () => {
   confirmDlg.close();
-  if (alarmNative) { try { alarmNative.requestNotifications(); } catch {} }
+  if (alarmNative) {
+    try { alarmNative.requestNotifications(); } catch {}
+    armNative();
+    return;
+  }
   start({}, $('arm'));
 });
 $('flashBtn').addEventListener('click', showFlash);
@@ -970,6 +1037,12 @@ $('diagCopy').addEventListener('click', async () => {
 $('snoozeBtn').addEventListener('click', snooze);
 holdToConfirm($('awakeBtn'), 1200, () => finish('awake'), isAlarmRun);
 holdToConfirm($('stop'), 1500, () => finish(currentRun?.preview ? 'preview' : 'off'), isAlarmRun);
+$('armedOff').addEventListener('click', () => {
+  try { alarmNative?.cancel(); } catch {}
+  clearRun();
+  showArmed();
+  status.textContent = t('Wecker ausgeschaltet.');
+});
 $('resumeGo').addEventListener('click', () => { if (savedRun) start({saved:savedRun}, $('arm')); });
 $('resumeDrop').addEventListener('click', () => { clearRun(); savedRun = null; $('resume').hidden = true; $('arm').focus(); });
 stage.addEventListener('pointerdown', () => {
@@ -980,7 +1053,7 @@ stage.addEventListener('click', event => {
   toggleControls();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!currentRun) { updateOverview(); return; }
+  if (!currentRun) { updateOverview(); if (!document.hidden) showArmed(); return; }
   if (document.hidden) { if (isAlarmRun()) currentRun.wasHidden = true; return; }
   render();
   void keepScreenOn();
@@ -1002,6 +1075,7 @@ setInterval(() => { if (!currentRun) updateOverview(); }, 30000);
 
 savedRun = loadSavedRun();
 if (alarmNative) { try { if (alarmNative.consumeLaunch()) window.morgenlichtAlarmLaunch(); } catch {} }
+showArmed();
 if (savedRun && !currentRun && !starting && !alarmNative) {
   const now = Date.now();
   const when = Z.dayWord(savedRun.end, now, false) + t(' um ') + fmtTime.format(savedRun.end);
@@ -1014,7 +1088,7 @@ if (savedRun && !currentRun && !starting && !alarmNative) {
 
 if ('indexedDB' in window) {
   dbGet('custom').then(record => {
-    if (record?.blob && record.name) customInfo = record;
+    if (record?.blob && record.name) { customInfo = record; syncCustomNative(); }
     else if (selected === 'custom') { selected = 'sea'; save(); }
     updateSelection();
   }).catch(() => { if (selected === 'custom') { selected = 'sea'; updateSelection(); } });
