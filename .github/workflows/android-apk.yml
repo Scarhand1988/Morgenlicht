@@ -45,17 +45,19 @@ jobs:
         with:
           gradle-version: "8.14.3"
 
-      - name: Eigenen Signaturschlüssel einrichten (falls als Geheimnis hinterlegt)
+      - name: Geheimen Signaturschlüssel einrichten
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
         run: |
-          if [ -n "$KEYSTORE_BASE64" ]; then
-            echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
-            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.keystore" >> "$GITHUB_ENV"
-            echo "Eigener Schlüssel wird verwendet."
-          else
-            echo "Kein eigenes Geheimnis gefunden, es wird der Schlüssel aus dem Repo verwendet."
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ] || [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Signaturschlüssel fehlt. Benötigt werden die Secrets KEYSTORE_BASE64, KEYSTORE_PASSWORD und KEY_ALIAS. Einmalig den Workflow \"Signaturschlüssel erzeugen (einmalig)\" ausführen (Anleitung im README)."
+            exit 1
           fi
+          echo "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.p12"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.p12" >> "$GITHUB_ENV"
+          echo "Geheimer Schlüssel wird verwendet."
 
       - name: APK bauen
         env:

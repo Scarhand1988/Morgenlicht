@@ -19,13 +19,16 @@ android {
 
     signingConfigs {
         release {
-            // Eigene Schlüssel über Umgebungsvariablen, sonst der mitgelieferte Schlüssel aus dem Repo,
-            // damit jede neue APK sich über die alte installieren lässt.
+            // Nur der geheime Schlüssel aus den GitHub-Secrets (siehe Workflow "Signaturschlüssel erzeugen").
+            // Kein Schlüssel im Repo: fehlt er, bricht der Release-Bau ab.
             def ownStore = System.getenv('KEYSTORE_FILE')
-            storeFile ownStore ? file(ownStore) : rootProject.file('morgenlicht.keystore')
-            storePassword System.getenv('KEYSTORE_PASSWORD') ?: 'morgenlicht'
-            keyAlias System.getenv('KEY_ALIAS') ?: 'morgenlicht'
-            keyPassword System.getenv('KEY_PASSWORD') ?: 'morgenlicht'
+            if (ownStore) {
+                storeFile file(ownStore)
+                storePassword System.getenv('KEYSTORE_PASSWORD')
+                keyAlias System.getenv('KEY_ALIAS')
+                // PKCS12 hat nur ein Passwort; KEY_PASSWORD ist optional
+                keyPassword System.getenv('KEY_PASSWORD') ?: System.getenv('KEYSTORE_PASSWORD')
+            }
         }
     }
 

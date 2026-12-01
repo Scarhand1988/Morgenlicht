@@ -1,0 +1,78 @@
+name: Signaturschlüssel erzeugen (einmalig)
+
+# Nur auf Knopfdruck und nur EINMAL nötig (Actions → "Signaturschlüssel erzeugen (einmalig)" → "Run workflow").
+#
+# Vorher als Repository-Secrets anlegen (Settings → Secrets and variables → Actions):
+#   KEYSTORE_PASSWORD  langes, zufälliges Passwort (mindestens 20 Zeichen), auch im Passwort-Manager sichern
+#   KEY_ALIAS          Name des Schlüssels, z. B. sunriseclock
+#
+# Ergebnis: ein Download "signaturschluessel" (1 Tag verfügbar) mit
+#   - sunriseclock.p12               die Schlüsseldatei → im Passwort-Manager sichern
+#   - KEYSTORE_BASE64.txt            Inhalt komplett als Secret KEYSTORE_BASE64 eintragen
+# Die Schlüsseldatei ist mit dem Passwort geschützt; ohne Passwort ist sie nutzlos.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  schluessel:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Voraussetzungen prüfen
+        env:
+          VORHANDEN: ${{ secrets.KEYSTORE_BASE64 != '' }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          if [ "$VORHANDEN" = "true" ]; then
+            echo "::error::Es gibt schon ein Secret KEYSTORE_BASE64. Abbruch, damit der bestehende Schlüssel nicht ersetzt wird."
+            exit 1
+          fi
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "::error::Secret KEY_ALIAS fehlt."
+            exit 1
+          fi
+          if [ "${#KEYSTORE_PASSWORD}" -lt 20 ]; then
+            echo "::error::Secret KEYSTORE_PASSWORD fehlt oder ist kürzer als 20 Zeichen."
+            exit 1
+          fi
+          if [ -n "$KEY_PASSWORD" ] && [ "$KEY_PASSWORD" != "$KEYSTORE_PASSWORD" ]; then
+            echo "::error::KEY_PASSWORD muss gleich KEYSTORE_PASSWORD sein (oder einfach weglassen)."
+            exit 1
+          fi
+          echo "Alles vorhanden."
+
+      - name: Schlüssel erzeugen
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          mkdir -p "$RUNNER_TEMP/schluessel"
+          cd "$RUNNER_TEMP/schluessel"
+          keytool -genkeypair -noprompt \
+            -keystore sunriseclock.p12 -storetype PKCS12 \
+            -alias "$KEY_ALIAS" -keyalg RSA -keysize 4096 -validity 10000 \
+            -storepass:env KEYSTORE_PASSWORD -keypass:env KEYSTORE_PASSWORD \
+            -dname "CN=Sunrise Clock, O=Scarhand1988"
+          base64 -w 0 sunriseclock.p12 > KEYSTORE_BASE64.txt
+          # Gegenprobe: Schlüssel lässt sich mit dem Passwort öffnen
+          keytool -list -keystore sunriseclock.p12 -storetype PKCS12 -storepass:env KEYSTORE_PASSWORD -alias "$KEY_ALIAS" > /dev/null
+          echo "Schlüssel erzeugt und geprüft."
+
+      - name: Als Download bereitstellen (1 Tag)
+        uses: actions/upload-artifact@v4
+        with:
+          name: signaturschluessel
+          path: |
+            ${{ runner.temp }}/schluessel/sunriseclock.p12
+            ${{ runner.temp }}/schluessel/KEYSTORE_BASE64.txt
+          retention-days: 1
+          if-no-files-found: error
