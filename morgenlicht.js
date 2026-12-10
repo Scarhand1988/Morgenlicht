@@ -81,7 +81,8 @@ try {
   if (typeof s.brightnessOn === 'boolean') brightnessOnEl.checked = s.brightnessOn;
   if (typeof s.clockOn === 'boolean') clockOnEl.checked = s.clockOn;
   if (typeof s.agendaOn === 'boolean') agendaOnEl.checked = s.agendaOn;
-  if (typeof s.dawnSound === 'boolean') dawnSoundEl.checked = s.dawnSound;
+  // Neuer Schlüssel: Der Ton steigt jetzt mit dem ganzen Sonnenaufgang und ist standardmäßig an
+  if (typeof s.dawnRise === 'boolean') dawnSoundEl.checked = s.dawnRise;
   if (typeof s.vibrate === 'boolean') vibrateEl.checked = s.vibrate;
   if (typeof s.sleepSound === 'boolean') sleepSoundEl.checked = s.sleepSound;
 } catch {}
@@ -89,7 +90,7 @@ try {
 function save() {
   try {
     localStorage.setItem(SET_KEY, JSON.stringify({
-      wake:wake.value, dayTimes, duration:duration.value, selected, days, volume:Number(volumeEl.value), brightness:Number(brightnessEl.value), lightOn:lightOnEl.checked, clockOn:clockOnEl.checked, agendaOn:agendaOnEl.checked, dawnSound:dawnSoundEl.checked, brightnessOn:brightnessOnEl.checked,
+      wake:wake.value, dayTimes, duration:duration.value, selected, days, volume:Number(volumeEl.value), brightness:Number(brightnessEl.value), lightOn:lightOnEl.checked, clockOn:clockOnEl.checked, agendaOn:agendaOnEl.checked, dawnRise:dawnSoundEl.checked, brightnessOn:brightnessOnEl.checked,
       snooze:snoozeSel.value, sleep:sleepSel.value, scene:sceneSel.value,
       vibrate:vibrateEl.checked, sleepSound:sleepSoundEl.checked
     }));
@@ -285,16 +286,36 @@ async function loadCustom() {
 }
 
 /** Android-App: Weckton über den Wecker-Kanal starten; false, wenn die Seite selbst spielen muss */
-function nativeAlarmStart(opts) {
-  if (!alarmNative || typeof alarmNative.startSound !== 'function') return false;
-  stopSound();
+function nativeAsset() {
   let asset = RECORDINGS[selected] || RECORDINGS.sea;
   if (selected === 'custom') {
     let stored = '';
     try { stored = alarmNative.customName(); } catch {}
     asset = customInfo && stored === customInfo.name ? 'custom' : RECORDINGS.sea;
   }
-  try { return !!alarmNative.startSound(asset, volume(), opts.from || 0, !!opts.repeat, !!opts.preview); } catch { return false; }
+  return asset;
+}
+function nativeAlarmStart(opts) {
+  if (!alarmNative || typeof alarmNative.startSound !== 'function') return false;
+  stopSound();
+  try { return !!alarmNative.startSound(nativeAsset(), volume(), 0, !!opts.repeat, !!opts.preview); } catch { return false; }
+}
+/** Android-App: Ton über den Wecker-Kanal, der mit dem Sonnenaufgang bis zur Weckzeit lauter wird */
+function nativeDawnStart(run) {
+  if (!alarmNative || typeof alarmNative.startDawn !== 'function') return false;
+  stopSound();
+  try { return !!alarmNative.startDawn(nativeAsset(), volume(), run.start, run.end); } catch { return false; }
+}
+function nativePlaying() {
+  if (!alarmNative || typeof alarmNative.isPlaying !== 'function') return false;
+  try { return !!alarmNative.isPlaying(); } catch { return false; }
+}
+function scheduleChime(pb, delay) {
+  const ac = context;
+  pb.timers.push(setTimeout(() => {
+    K.chime(ac, pb.master, ac.currentTime + 0.05);
+    pb.timers.push(setInterval(() => K.chime(ac, pb.master, ac.currentTime + 0.05), 6000));
+  }, delay));
 }
 /** Android-App: eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn spielen kann */
 function syncCustomNative() {
@@ -325,22 +346,20 @@ function startPlayback(mode, opts = {}) {
     master.gain.linearRampToValueAtTime(v * 0.3, now + 4);
     master.gain.linearRampToValueAtTime(0.0001, now + Math.max(6, opts.seconds));
   } else if (mode === 'dawn') {
-    // Sehr leiser Naturton, der mit dem Licht langsam lauter wird
-    master.gain.linearRampToValueAtTime(v * 0.2, now + Math.max(6, opts.seconds));
+    // Ton steigt mit dem Sonnenaufgang: kaum hörbar am Anfang, volle Lautstärke zur Weckzeit.
+    // Exponentielle Rampe = gleichmäßig in Dezibel, damit es nicht auf einmal laut wird.
+    const p = Math.min(1, Math.max(0, opts.progress || 0));
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(Math.max(0.0001, v * K.riseCurve(p, K.DAWN_FLOOR)), now);
+    master.gain.exponentialRampToValueAtTime(Math.max(0.0001, v), now + Math.max(1, opts.seconds));
   } else if (opts.preview) {
     master.gain.linearRampToValueAtTime(v * 0.6, now + 2);
   } else {
-    if (opts.repeat) {
-      master.gain.linearRampToValueAtTime(v * 0.5, now + 10);
-      master.gain.linearRampToValueAtTime(v, now + 60);
-    } else {
-      master.gain.linearRampToValueAtTime(v * 0.35, now + 45);
-      master.gain.linearRampToValueAtTime(v, now + 180);
-    }
-    pb.timers.push(setTimeout(() => {
-      K.chime(ac, master, ac.currentTime + 0.05);
-      pb.timers.push(setInterval(() => K.chime(ac, master, ac.currentTime + 0.05), 6000));
-    }, opts.repeat ? 60000 : 180000));
+    const ramp = opts.repeat ? 60 : 180;
+    master.gain.cancelScheduledValues(now);
+    master.gain.setValueAtTime(Math.max(0.0001, v * (opts.repeat ? 0.05 : 0.02)), now);
+    master.gain.exponentialRampToValueAtTime(Math.max(0.0001, v), now + ramp);
+    scheduleChime(pb, ramp * 1000);
   }
   playback = pb;
   return pb;
@@ -421,9 +440,14 @@ function enterPhase(run, phase, now) {
     run.sleepSoundStarted = true;
     startPlayback('sleep', {seconds:(run.sleepEnd - now) / 1000});
   }
-  if (phase === 'sunrise' && run.dawnSound && !run.dawnStarted && context && !run.preview) {
-    run.dawnStarted = true;
-    startPlayback('dawn', {seconds:(run.end - now) / 1000});
+  if (phase === 'sunrise' && run.dawnSound && !run.dawnStarted && !run.preview) {
+    // Android-App: über den Wecker-Kanal (klingelt auch bei lautlos); sonst im Browser
+    run.dawnNative = nativeDawnStart(run);
+    if (run.dawnNative) run.dawnStarted = true;
+    else if (context) {
+      run.dawnStarted = true;
+      startPlayback('dawn', {seconds:(run.end - now) / 1000, progress:(now - run.start) / (run.end - run.start)});
+    }
   }
   if (phase === 'ring' && !run.ringing) startRing(run, now);
   setText('phase', phaseLabel(phase, run));
@@ -433,10 +457,21 @@ function startRing(run, now) {
   run.ringing = true;
   run.ringSince = now;
   stage.classList.remove('show-controls');
-  const soundOpts = {preview:run.preview, repeat:run.ringCount > 0, from:run.dawnStarted ? volume() * 0.2 : 0};
-  // Android-App: Weckton über den Wecker-Kanal, damit er auch bei lautlos klingelt
-  run.nativeSound = nativeAlarmStart(soundOpts);
-  if (!run.nativeSound) startPlayback('alarm', soundOpts);
+  const soundOpts = {preview:run.preview, repeat:run.ringCount > 0};
+  if (run.dawnNative && run.ringCount === 0 && nativePlaying()) {
+    // Der Ton ist mit dem Sonnenaufgang schon auf voller Lautstärke – einfach weiterlaufen lassen
+    run.nativeSound = true;
+  } else if (playback?.mode === 'dawn' && run.ringCount === 0) {
+    playback.mode = 'alarm';
+    playback.master.gain.cancelScheduledValues(context.currentTime);
+    playback.master.gain.setTargetAtTime(volume(), context.currentTime, 0.5);
+    scheduleChime(playback, 30000);
+    run.nativeSound = false;
+  } else {
+    // Android-App: Weckton über den Wecker-Kanal, damit er auch bei lautlos klingelt
+    run.nativeSound = nativeAlarmStart(soundOpts);
+    if (!run.nativeSound) startPlayback('alarm', soundOpts);
+  }
   void ensureAudioRunning().then(updateAudioHint);
   if (run.vibrate) startVibration();
 }

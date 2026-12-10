@@ -210,5 +210,18 @@
     });
   }
 
-  return {analyse, normalizeGain, crossfadeLoop, prepareCustom, makeBuffers, buildVoice, chime};
+  /** Lautstärke am Anfang des Sonnenaufgangs: 1 % der Ziel-Lautstärke (−40 dB), kaum hörbar */
+  const DAWN_FLOOR = 0.01;
+
+  /**
+   * Gehörgerechter Anstieg: gleichmäßig in Dezibel statt in Rohwerten (wie AlarmSound.curve in der Android-App).
+   * p = Fortschritt 0..1, floor = Anteil der Ziel-Lautstärke bei p = 0.
+   */
+  function riseCurve(p, floor = DAWN_FLOOR) {
+    p = Math.min(1, Math.max(0, p));
+    floor = Math.min(1, Math.max(0.001, floor));
+    return Math.pow(floor, 1 - p);
+  }
+
+  return {analyse, normalizeGain, crossfadeLoop, prepareCustom, makeBuffers, buildVoice, chime, riseCurve, DAWN_FLOOR};
 }));

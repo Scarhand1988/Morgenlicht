@@ -105,7 +105,7 @@
       <input type="range" id="volume" min="10" max="100" step="5" value="70">
       <output id="volumeOut" for="volume">70 %</output>
     </div>
-    <p class="hint">Der Ton beginnt leise und wird in 3 Minuten bis zu dieser Lautstärke lauter. Danach kommt ein Glockenton dazu.</p>
+    <p class="hint">Mit Sonnenaufgang wird der Ton während des ganzen Lichts langsam lauter und erreicht diese Lautstärke zur Weckzeit. Ohne Licht beginnt er leise und wird in 3 Minuten lauter.</p>
     <button type="button" class="link" id="listen">Ton anhören</button>
   </section>
 
@@ -139,8 +139,8 @@
 
     <h3 class="group">Ton und Schlafen</h3>
     <div class="setting">
-      <label class="row-label" for="dawnSound"><span>Leiser Naturton beim Sonnenaufgang</span><span class="hint">Der Ton setzt schon mit dem Licht ganz leise ein und wird langsam lauter</span></label>
-      <input type="checkbox" id="dawnSound">
+      <label class="row-label" for="dawnSound"><span>Ton steigt mit dem Sonnenaufgang</span><span class="hint">Der Weckton setzt mit dem Licht kaum hörbar ein und wird bis zur Weckzeit langsam lauter</span></label>
+      <input type="checkbox" id="dawnSound" checked>
     </div>
     <div class="setting">
       <label for="snooze">Schlummern</label>
