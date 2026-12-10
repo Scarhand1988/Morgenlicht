@@ -340,6 +340,16 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public boolean startDawn(String asset, double volume, double startMs, double endMs) {
+            return AlarmSound.startDawn(MainActivity.this, asset, volume, (long) startMs, (long) endMs);
+        }
+
+        @JavascriptInterface
+        public boolean isPlaying() {
+            return AlarmSound.playing();
+        }
+
+        @JavascriptInterface
         public void stopSound() {
             AlarmSound.stop();
         }

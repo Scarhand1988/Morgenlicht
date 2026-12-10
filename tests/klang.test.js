@@ -31,3 +31,21 @@ test('crossfadeLoop: sehr kurze Aufnahmen bleiben unverändert', () => {
   const data = new Float32Array([0.1, 0.2, 0.3]);
   assert.deepEqual([...K.crossfadeLoop(data, 2)], [...data]);
 });
+
+test('riseCurve: Sonnenaufgang beginnt kaum hörbar und endet bei voller Lautstärke', () => {
+  assert.ok(Math.abs(K.riseCurve(0) - 0.01) < 1e-12);
+  assert.equal(K.riseCurve(1), 1);
+  assert.ok(Math.abs(K.riseCurve(0.5) - 0.1) < 1e-12);   // Hälfte = −20 dB
+  assert.equal(K.riseCurve(-1), K.riseCurve(0));
+  assert.equal(K.riseCurve(2), 1);
+});
+
+test('riseCurve: steigt gleichmäßig in Dezibel, ohne Sprung', () => {
+  let last = 20 * Math.log10(K.riseCurve(0));
+  for (let i = 1; i <= 100; i++) {
+    const db = 20 * Math.log10(K.riseCurve(i / 100));
+    assert.ok(db > last);
+    assert.ok(Math.abs(db - last - 0.4) < 1e-9);   // 40 dB auf 100 Schritte
+    last = db;
+  }
+});

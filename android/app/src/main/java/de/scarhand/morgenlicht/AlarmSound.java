@@ -33,14 +33,55 @@ final class AlarmSound {
     private AlarmSound() {
     }
 
+    /** Lautstärke am Anfang des Sonnenaufgangs: 1 % der Ziel-Lautstärke (−40 dB), kaum hörbar. */
+    static final double DAWN_FLOOR = 0.01;
+
     /**
+     * Gehörgerechte Kurve: Die Lautstärke steigt gleichmäßig in Dezibel, nicht in Rohwerten.
+     * Ein linearer Anstieg klingt am Anfang wie ein Sprung („auf einmal laut“) und danach kaum noch lauter.
+     *
+     * @param p     Fortschritt 0..1
+     * @param floor Anteil der Ziel-Lautstärke bei p = 0 (z. B. 0.01 = −40 dB)
+     */
+    static double curve(double p, double floor) {
+        p = Math.max(0, Math.min(1, p));
+        floor = Math.max(0.001, Math.min(1, floor));
+        return Math.pow(floor, 1 - p);
+    }
+
+    /**
+     * Weckton beim Klingeln.
+     *
      * @param asset   Pfad unter assets/www (z. B. "sounds/meer.wav") oder "custom" für den eigenen Ton
      * @param target  Ziel-Lautstärke 0..1 (Regler in der App)
-     * @param from    Start-Lautstärke 0..1
-     * @param repeat  nach dem Schlummern schneller laut werden
+     * @param from    wird nicht mehr genutzt (früher Start-Lautstärke), bleibt für ältere Seiten
+     * @param repeat  nach dem Schlummern: in 60 Sekunden laut statt in 3 Minuten
      * @param preview Test: in 2 Sekunden auf 60 %
      */
     static synchronized boolean start(Context context, String asset, double target, double from, boolean repeat, boolean preview) {
+        long now = System.currentTimeMillis();
+        if (preview) return play(context, asset, target * 0.6, now, now + 2_000, 0.2);
+        if (repeat) return play(context, asset, target, now, now + 60_000, 0.05);
+        return play(context, asset, target, now, now + 180_000, 0.02);
+    }
+
+    /**
+     * Sonnenaufgang: Der Ton setzt mit dem Licht kaum hörbar ein und erreicht zur Weckzeit die Ziel-Lautstärke.
+     * Die Lautstärke hängt an der Uhrzeit, daher passt sie auch, wenn die Seite mitten im Sonnenaufgang neu startet.
+     */
+    static synchronized boolean startDawn(Context context, String asset, double target, long startMs, long endMs) {
+        return play(context, asset, target, startMs, Math.max(startMs + 1_000, endMs), DAWN_FLOOR);
+    }
+
+    static synchronized boolean playing() {
+        try {
+            return player != null && player.isPlaying();
+        } catch (IllegalStateException e) {
+            return false;
+        }
+    }
+
+    private static boolean play(Context context, String asset, double target, long rampStart, long rampEnd, double floor) {
         stop();
         MediaPlayer mp = new MediaPlayer();
         try {
@@ -61,35 +102,33 @@ final class AlarmSound {
             return false;
         }
         player = mp;
-        final float max = (float) Math.max(0.05, Math.min(1, target));
-        final float start = (float) Math.max(0.01, Math.min(max, from));
-        final long begin = System.currentTimeMillis();
-        mp.setVolume(start, start);
+        final double max = Math.max(0.05, Math.min(1, target));
+        final double span = Math.max(1, rampEnd - rampStart);
+        final float first = level(max, (System.currentTimeMillis() - rampStart) / span, floor);
+        mp.setVolume(first, first);
         mp.start();
 
-        // Leise beginnen und langsam lauter werden (wie in der Web-App)
+        // Leise beginnen und gleichmäßig (in Dezibel) lauter werden, bis rampEnd erreicht ist
         ramp = new Runnable() {
             @Override
             public void run() {
                 if (player == null) return;
-                double s = (System.currentTimeMillis() - begin) / 1000.0;
-                double v;
-                if (preview) v = s >= 2 ? max * 0.6 : start + (max * 0.6 - start) * s / 2;
-                else if (repeat) v = s < 10 ? start + (max * 0.5 - start) * s / 10
-                        : s < 60 ? max * 0.5 + max * 0.5 * (s - 10) / 50 : max;
-                else v = s < 45 ? start + (max * 0.35 - start) * s / 45
-                        : s < 180 ? max * 0.35 + max * 0.65 * (s - 45) / 135 : max;
-                float f = (float) Math.max(0.01, Math.min(1, v));
+                double p = (System.currentTimeMillis() - rampStart) / span;
+                float f = level(max, p, floor);
                 try {
                     player.setVolume(f, f);
                 } catch (IllegalStateException ignored) {
                     return;
                 }
-                if (s < 181) handler.postDelayed(this, STEP_MS);
+                if (p < 1) handler.postDelayed(this, STEP_MS);
             }
         };
         handler.postDelayed(ramp, STEP_MS);
         return true;
+    }
+
+    private static float level(double max, double p, double floor) {
+        return (float) Math.max(0.0005, Math.min(1, max * curve(p, floor)));
     }
 
     static synchronized void stop() {
