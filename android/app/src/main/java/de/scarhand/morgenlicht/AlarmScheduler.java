@@ -139,6 +139,31 @@ final class AlarmScheduler {
         SharedPreferences p = prefs(context);
         long start = p.getLong("start", 0), end = p.getLong("end", 0);
         if (end > System.currentTimeMillis()) schedule(context, start, end);
+        else cleanup(context);
+    }
+
+    /**
+     * Ist nichts mehr geplant, werden übrig gebliebene Systemalarme der App abgemeldet.
+     * Sonst kann das Wecker-Symbol oben stehen bleiben, obwohl in der App kein Wecker gestellt ist.
+     * Die gespeicherten Zeiten bleiben stehen: Die Seite braucht sie noch, wenn der Wecker die App gerade geöffnet hat.
+     */
+    static void cleanup(Context context) {
+        if (prefs(context).getLong("end", 0) > System.currentTimeMillis()) return;
+        cancelAlarms(context);
+        hideStatus(context);
+    }
+
+    /** Nächster Wecker im System (egal von welcher App): {"time":ms,"own":true|false,"app":"Paket"} oder {}. */
+    static String nextAlarmJson(Context context) {
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        AlarmManager.AlarmClockInfo info = manager == null ? null : manager.getNextAlarmClock();
+        if (info == null) return "{}";
+        String app = "";
+        PendingIntent show = info.getShowIntent();
+        if (show != null && show.getCreatorPackage() != null) app = show.getCreatorPackage();
+        boolean own = context.getPackageName().equals(app);
+        return "{\"time\":" + info.getTriggerTime() + ",\"own\":" + own
+                + ",\"app\":\"" + app.replace("\"", "") + "\"}";
     }
 
     /** {"start":ms,"end":ms} oder leer, wenn nichts geplant ist. */

@@ -204,6 +204,13 @@ public class MainActivity extends Activity {
         web.saveState(outState);
     }
 
+    @Override
+    protected void onResume() {
+        super.onResume();
+        // Kein Wecker mehr gestellt? Dann auch keine übrig gebliebenen Systemalarme (Wecker-Symbol oben).
+        AlarmScheduler.cleanup(this);
+    }
+
     // Absichtlich kein web.onPause(): Die Seite soll weiterlaufen, auch wenn die App kurz verdeckt ist.
 
     @Override
@@ -420,7 +427,8 @@ public class MainActivity extends Activity {
                 int alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM) * 100 / alarmMax;
                 return "{\"exactAlarm\":" + exact + ",\"notifications\":" + enabled + ",\"fullScreen\":" + full
                         + ",\"batteryFree\":" + battery + ",\"mediaVolume\":" + volume
-                        + ",\"alarmVolume\":" + alarmVolume + ",\"alarmChannel\":true}";
+                        + ",\"alarmVolume\":" + alarmVolume + ",\"alarmChannel\":true"
+                        + ",\"nextAlarm\":" + AlarmScheduler.nextAlarmJson(MainActivity.this) + "}";
             } catch (RuntimeException e) {
                 return "{}";
             }

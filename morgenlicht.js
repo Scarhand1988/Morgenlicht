@@ -832,6 +832,10 @@ function systemWarnings() {
   if (!s.alarmChannel && Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
   if (s.batteryFree === false) rows.push(['', t('Tipp: Nimm Sunrise Clock von der Akku-Optimierung aus, damit Android den Wecker nicht verzögert.'), 'battery']);
   if (!rows.length && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
+  const next = s.nextAlarm;
+  if (next && Number.isFinite(next.time) && !next.own) {
+    rows.push(['', t('Das Wecker-Symbol oben gehört zu einer anderen App (') + (next.app || t('unbekannt')) + t(') – deren Wecker klingelt ') + Z.dayWord(next.time, Date.now(), false) + t(' um ') + fmtTime.format(next.time) + '.']);
+  }
   return rows;
 }
 function fillList(list, items) {

@@ -4,6 +4,9 @@
   var KEY = 'morgenlicht-lang';
   var EN = {
  "Wecker ist gestellt": "Alarm is set",
+ "Das Wecker-Symbol oben gehört zu einer anderen App (": "The alarm icon at the top belongs to another app (",
+ ") – deren Wecker klingelt ": ") – its alarm rings ",
+ "unbekannt": "unknown",
  "Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.": "The alarm sound uses the alarm volume and rings even when the phone is on silent.",
  "Die Wecker-Lautstärke ist sehr niedrig (": "The alarm volume is very low (",
  ", danach ist das Handy wieder frei.": ", then your phone is free again.",
