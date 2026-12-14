@@ -346,7 +346,15 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean isPlaying() {
+            // Die Seite fragt nach dem laufenden Weckton: ab jetzt steuert sie Schlummern und Ende
+            AlarmService.markPageAttached();
             return AlarmSound.playing();
+        }
+
+        /** Ton, Lautstärke, Schlummerzeit, Vibration und nächster Wiederholungstermin für das Klingeln ohne Seite. */
+        @JavascriptInterface
+        public void setRing(String asset, double volume, double snoozeMin, boolean vibrate, double nextStart, double nextEnd) {
+            AlarmScheduler.setRing(MainActivity.this, asset, volume, (int) snoozeMin, vibrate, (long) nextStart, (long) nextEnd);
         }
 
         @JavascriptInterface
