@@ -9,8 +9,10 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.os.Build;
+import android.os.UserManager;
 import android.text.format.DateFormat;
 
+import java.io.File;
 import java.text.SimpleDateFormat;
 import java.util.Calendar;
 import java.util.Date;
@@ -30,6 +32,8 @@ final class AlarmScheduler {
     private static final String OLD_STATUS_CHANNEL = "wecker_status";
     static final int STATUS_ID = 8;
     private static final String PREFS = "alarm";
+    /** Ton, Lautstärke, Schlummerzeit und Folgetermin für den Wecker ohne Seite (auch vor dem ersten Entsperren). */
+    private static final String RING_PREFS = "ring";
     private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14;
 
     private AlarmScheduler() {
@@ -166,7 +170,70 @@ final class AlarmScheduler {
         return PendingIntent.getBroadcast(context, code, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
+    /**
+     * Ton-Einstellungen für das Klingeln ohne Seite und der nächste Wiederholungstermin.
+     * nextEnd = 0: keine Wiederholung.
+     */
+    static void setRing(Context context, String asset, double volume, int snoozeMin, boolean vibrate, long nextStart, long nextEnd) {
+        ringPrefs(context).edit()
+                .putString("asset", asset == null || asset.isEmpty() ? "sounds/meer.wav" : asset)
+                .putFloat("volume", (float) Math.max(0.05, Math.min(1, volume)))
+                .putInt("snooze", Math.max(1, Math.min(60, snoozeMin)))
+                .putBoolean("vibrate", vibrate)
+                .putLong("nextStart", nextStart)
+                .putLong("nextEnd", nextEnd)
+                .apply();
+    }
+
+    static SharedPreferences ringPrefs(Context context) {
+        return storage(context, RING_PREFS);
+    }
+
+    /** Schlummern ohne Seite: in ein paar Minuten noch einmal klingeln (ohne Licht). */
+    static void snooze(Context context) {
+        int minutes = ringPrefs(context).getInt("snooze", 9);
+        schedule(context, 0, System.currentTimeMillis() + minutes * 60_000L);
+    }
+
+    /** Wecker ohne Seite beendet: nächsten Wiederholungstermin anmelden, sonst alles abmelden. */
+    static void followUp(Context context) {
+        SharedPreferences r = ringPrefs(context);
+        long nextStart = r.getLong("nextStart", 0), nextEnd = r.getLong("nextEnd", 0);
+        long now = System.currentTimeMillis();
+        if (nextEnd > now) {
+            // Der Folgetermin wird damit verbraucht; die Seite legt beim nächsten Stellen einen neuen an
+            r.edit().putLong("nextStart", 0).putLong("nextEnd", 0).apply();
+            schedule(context, Math.max(nextStart, 0), nextEnd);
+        } else {
+            cancel(context);
+        }
+    }
+
+    static boolean unlocked(Context context) {
+        UserManager users = context.getSystemService(UserManager.class);
+        return users == null || users.isUserUnlocked();
+    }
+
     private static SharedPreferences prefs(Context context) {
-        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        return storage(context, PREFS);
+    }
+
+    /**
+     * Einstellungen im geräteverschlüsselten Speicher: Er ist schon vor dem ersten Entsperren lesbar,
+     * damit der Wecker auch nach einem nächtlichen Neustart (z. B. System-Update) klingelt.
+     * Alte Einstellungen aus dem normalen Speicher werden einmalig übernommen.
+     */
+    private static SharedPreferences storage(Context context, String name) {
+        Context device = context.createDeviceProtectedStorageContext();
+        // Nur die alte Weckzeit liegt evtl. noch im normalen Speicher ("ring" gab es dort nie)
+        if (PREFS.equals(name) && unlocked(context)) {
+            SharedPreferences moved = device.getSharedPreferences("migration", Context.MODE_PRIVATE);
+            if (!moved.getBoolean(name, false)) {
+                File old = new File(context.getDataDir(), "shared_prefs/" + name + ".xml");
+                if (old.exists()) device.moveSharedPreferencesFrom(context, name);
+                moved.edit().putBoolean(name, true).apply();
+            }
+        }
+        return device.getSharedPreferences(name, Context.MODE_PRIVATE);
     }
 }

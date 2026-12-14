@@ -95,6 +95,13 @@ function save() {
       vibrate:vibrateEl.checked, sleepSound:sleepSoundEl.checked
     }));
   } catch {}
+  // Android-App: geänderter Ton, Lautstärke usw. gelten auch für den schon gestellten Wecker
+  if (alarmNative) {
+    try {
+      const plan = JSON.parse(alarmNative.getPlan());
+      if (Number.isFinite(plan.end) && plan.end > Date.now()) nativeRingSetup(plan.end);
+    } catch {}
+  }
 }
 const brightness = () => brightnessOnEl.checked ? Number(brightnessEl.value) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
@@ -306,6 +313,20 @@ function nativeDawnStart(run) {
   stopSound();
   try { return !!alarmNative.startDawn(nativeAsset(), volume(), run.start, run.end); } catch { return false; }
 }
+/**
+ * Android-App: Ton, Lautstärke, Schlummerzeit, Vibration und den nächsten Wiederholungstermin ablegen.
+ * Damit klingelt der Wecker auch ohne Seite – etwa nach einem nächtlichen Neustart vor dem ersten Entsperren.
+ */
+function nativeRingSetup(end) {
+  if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
+  let next = {start:0, end:0};
+  if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
+  try { alarmNative.setRing(nativeAsset(), volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
+}
+function nativeSchedule(start, end) {
+  nativeRingSetup(end);
+  alarmNative.schedule(start, end);
+}
 function nativePlaying() {
   if (!alarmNative || typeof alarmNative.isPlaying !== 'function') return false;
   try { return !!alarmNative.isPlaying(); } catch { return false; }
@@ -458,8 +479,8 @@ function startRing(run, now) {
   run.ringSince = now;
   stage.classList.remove('show-controls');
   const soundOpts = {preview:run.preview, repeat:run.ringCount > 0};
-  if (run.dawnNative && run.ringCount === 0 && nativePlaying()) {
-    // Der Ton ist mit dem Sonnenaufgang schon auf voller Lautstärke – einfach weiterlaufen lassen
+  if (!run.preview && run.ringCount === 0 && nativePlaying()) {
+    // Der Ton läuft schon über Android (Sonnenaufgang oder Wecker ohne Seite) – einfach weiterlaufen lassen
     run.nativeSound = true;
   } else if (playback?.mode === 'dawn' && run.ringCount === 0) {
     playback.mode = 'alarm';
@@ -672,7 +693,7 @@ function planNextAlarm(reason) {
   try {
     if (days.length && reason !== 'off') {
       const p = Z.plan(settingsNow(), Date.now() + 60000);
-      alarmNative.schedule(p.start, p.end);
+      nativeSchedule(p.start, p.end);
     } else alarmNative.cancel();
   } catch {}
 }
@@ -693,7 +714,7 @@ function showArmed() {
 /** Android-App: Wecker nur beim System anmelden – keine Nachtansicht, die das Handy blockiert */
 function armNative() {
   const now = Date.now(), p = Z.plan(settingsNow(), now);
-  try { alarmNative.schedule(p.start, p.end); } catch {
+  try { nativeSchedule(p.start, p.end); } catch {
     status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
     return;
   }
@@ -748,7 +769,8 @@ function finish(reason) {
 async function start(opts, trigger) {
   if (starting || currentRun || !Z.parseTime(wake.value)) return;
   starting = true;
-  stopSound();
+  // Klingelt der Wecker schon über Android, läuft der Ton weiter, statt neu leise zu beginnen
+  if (!(opts.alarm && nativePlaying())) stopSound();
   const simple = !!(opts.preview || opts.sleepOnly);
   stage.classList.remove('show-controls');
   stage.style.transition = 'none';
@@ -791,7 +813,7 @@ async function start(opts, trigger) {
   if (!opts.sleepOnly) $('armed').hidden = true;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
-  if (!simple && alarmNative) { try { alarmNative.schedule(currentRun.start, currentRun.end); } catch {} }
+  if (!simple && alarmNative) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
   render();
   stage.style.transition = opts.preview ? 'none' : 'background-color 1s linear';
   stage.focus({preventScroll:true});

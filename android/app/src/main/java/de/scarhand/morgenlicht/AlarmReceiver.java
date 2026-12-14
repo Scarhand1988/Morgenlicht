@@ -16,8 +16,8 @@ import java.util.Locale;
  * (Vollbild-Benachrichtigung); die Seite startet dann Licht und Ton von selbst.
  */
 public class AlarmReceiver extends BroadcastReceiver {
-    private static final String CHANNEL = "wecker";
-    private static final int NOTIFICATION_ID = 7;
+    private static final String CHANNEL = AlarmService.CHANNEL;
+    private static final int NOTIFICATION_ID = AlarmService.NOTIFICATION_ID;
 
     @Override
     public void onReceive(Context context, Intent intent) {
@@ -26,10 +26,39 @@ public class AlarmReceiver extends BroadcastReceiver {
             AlarmScheduler.cancel(context);
             return;
         }
+        // Knöpfe in der Wecker-Benachrichtigung (funktionieren auch vor dem ersten Entsperren)
+        if (AlarmService.ACTION_DISMISS.equals(intent.getAction())) {
+            AlarmScheduler.ringPrefs(context).edit().putInt("autoSnoozes", 0).apply();
+            AlarmSound.stop();
+            AlarmScheduler.followUp(context);
+            return;
+        }
+        if (AlarmService.ACTION_SNOOZE.equals(intent.getAction())) {
+            AlarmScheduler.ringPrefs(context).edit().putInt("autoSnoozes", 0).apply();
+            AlarmSound.stop();
+            AlarmScheduler.snooze(context);
+            return;
+        }
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
-        // Jetzt klingelt es: das Symbol "Wecker gestellt" wird nicht mehr gebraucht
-        if ("ring".equals(phase)) AlarmScheduler.hideStatus(context);
+        if ("ring".equals(phase)) {
+            // Jetzt klingelt es: das Symbol "Wecker gestellt" wird nicht mehr gebraucht
+            AlarmScheduler.hideStatus(context);
+            // Weckton direkt über Android, unabhängig davon, ob sich die App öffnen kann
+            boolean started = false;
+            try {
+                AlarmService.start(context);
+                started = true;
+            } catch (RuntimeException ignored) {
+                // Falls Android den Dienst nicht erlaubt: wie bisher über die App
+            }
+            if (started) {
+                if (AlarmScheduler.unlocked(context)) openApp(context, phase);
+                return;
+            }
+        }
+        // Vor dem ersten Entsperren gibt es die App noch nicht (Licht startet erst danach)
+        if (!AlarmScheduler.unlocked(context)) return;
 
         // Kurz wach bleiben, bis die App im Vordergrund ist
         PowerManager power = context.getSystemService(PowerManager.class);
@@ -68,6 +97,13 @@ public class AlarmReceiver extends BroadcastReceiver {
         manager.notify(NOTIFICATION_ID, notification);
 
         // Ist die App schon sichtbar oder darf sie starten, geht es ohne Umweg
+        openApp(context, phase);
+    }
+
+    private static void openApp(Context context, String phase) {
+        Intent open = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP | Intent.FLAG_ACTIVITY_SINGLE_TOP)
+                .putExtra(AlarmScheduler.EXTRA_PHASE, phase);
         try {
             context.startActivity(open);
         } catch (RuntimeException ignored) {

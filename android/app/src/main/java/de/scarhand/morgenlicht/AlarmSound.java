@@ -82,7 +82,7 @@ final class AlarmSound {
     }
 
     private static boolean play(Context context, String asset, double target, long rampStart, long rampEnd, double floor) {
-        stop();
+        stopPlayer();
         MediaPlayer mp = new MediaPlayer();
         try {
             mp.setAudioAttributes(ALARM);
@@ -131,7 +131,13 @@ final class AlarmSound {
         return (float) Math.max(0.0005, Math.min(1, max * curve(p, floor)));
     }
 
-    static synchronized void stop() {
+    /** Ton aus; klingelt gerade der Wecker ohne Seite, endet auch dieser Dienst. */
+    static void stop() {
+        stopPlayer();
+        AlarmService.soundStopped();
+    }
+
+    private static synchronized void stopPlayer() {
         if (ramp != null) handler.removeCallbacks(ramp);
         ramp = null;
         if (player != null) {
@@ -167,7 +173,24 @@ final class AlarmSound {
         }
     }
 
+    /**
+     * Eigener Ton im geräteverschlüsselten Speicher, damit er auch vor dem ersten Entsperren klingeln kann.
+     * Eine Datei aus älteren Versionen wird beim ersten Zugriff nach dem Entsperren übernommen.
+     */
     static File customFile(Context context) {
-        return new File(context.getFilesDir(), "eigener-ton");
+        File file = new File(context.createDeviceProtectedStorageContext().getFilesDir(), "eigener-ton");
+        if (!file.exists() && AlarmScheduler.unlocked(context)) {
+            File old = new File(context.getFilesDir(), "eigener-ton");
+            if (old.exists() && !old.renameTo(file)) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(old);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(file)) {
+                    byte[] buffer = new byte[65536];
+                    int n;
+                    while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                } catch (java.io.IOException ignored) {
+                }
+            }
+        }
+        return file;
     }
 }
