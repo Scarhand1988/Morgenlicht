@@ -7,6 +7,7 @@ Sunrise Clock ist ein Lichtwecker: Vor der Weckzeit wird das Display langsam von
 ## Install / Installieren
 
 - **Android (APK):** [Download SunriseClock.apk](https://github.com/Scarhand1988/Morgenlicht/releases/latest/download/SunriseClock.apk), open the file and allow installation from this source the first time. / Datei öffnen und beim ersten Mal die Installation aus dieser Quelle erlauben.
+  Updates: from version 1.0.14 the app checks for new versions itself (at most every 12 hours, or *Settings → Check for updates*) and installs them after your confirmation. / Ab Version 1.0.14 sucht die App selbst nach neuen Versionen (höchstens alle 12 Stunden oder über *Einstellungen → Nach Updates suchen*) und installiert sie nach deiner Bestätigung.
 - **Android (Chrome):** open the page → menu ⋮ → “Install app”.
 - **iPhone (Safari):** open the page → Share → “Add to Home Screen”.
 - **Web:** open `Morgenlicht.html` (via GitHub Pages or any https server).

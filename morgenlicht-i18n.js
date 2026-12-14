@@ -93,6 +93,8 @@
  "Nach „Aufstehen“ zeigt die App kurz, was heute im Kalender steht. Die Termine bleiben auf dem Handy.": "After “Get up” the app briefly shows what is in your calendar today. Appointments stay on your phone.",
  "Nur Einschlaflicht": "Sleep light only",
  "Gerät prüfen": "Check device",
+ "Nach Updates suchen": "Check for updates",
+ "Installiert: Version ": "Installed: version ",
  "Wecker stellen": "Set alarm",
  "Sonnenaufgang testen · 15 Sek.": "Test sunrise · 15 sec.",
  "Als App installieren": "Install as app",

@@ -1,0 +1,237 @@
+package de.scarhand.morgenlicht;
+
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageInfo;
+import android.content.pm.PackageInstaller;
+import android.content.pm.PackageManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.Settings;
+import android.widget.Toast;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.ByteArrayOutputStream;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.util.Locale;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+
+/**
+ * Update-Funktion: fragt die neueste Version unter GitHub-Releases ab (Scarhand1988/Morgenlicht),
+ * lädt SunriseClock.apk herunter und übergibt sie dem Android-Installer.
+ * Android fragt vor dem Installieren immer selbst nach; die Einstellungen der App bleiben erhalten.
+ */
+final class Updater {
+    private static final String LATEST = "https://api.github.com/repos/Scarhand1988/Morgenlicht/releases/latest";
+    private static final String APK_NAME = "SunriseClock.apk";
+    private static final long AUTO_INTERVAL = 12 * 3600_000L;
+    static final String ACTION_INSTALLED = "de.scarhand.morgenlicht.UPDATE_STATUS";
+
+    private static final ExecutorService worker = Executors.newSingleThreadExecutor();
+    private static final Handler main = new Handler(Looper.getMainLooper());
+    private static boolean busy;
+
+    private Updater() {
+    }
+
+    /** Beim App-Start: höchstens alle 12 Stunden still nachsehen, nur bei neuer Version nachfragen. */
+    static void autoCheck(Activity activity) {
+        SharedPreferences p = activity.getSharedPreferences("update", Context.MODE_PRIVATE);
+        long now = System.currentTimeMillis();
+        if (now - p.getLong("lastCheck", 0) < AUTO_INTERVAL) return;
+        p.edit().putLong("lastCheck", now).apply();
+        check(activity, false);
+    }
+
+    /** "Nach Updates suchen": meldet auch, wenn alles aktuell ist oder keine Verbindung besteht. */
+    static void check(Activity activity, boolean manual) {
+        if (busy) return;
+        busy = true;
+        boolean german = german();
+        if (manual) toast(activity, german ? "Suche nach Updates …" : "Checking for updates …");
+        worker.execute(() -> {
+            Release release = null;
+            try {
+                release = fetchLatest();
+            } catch (Exception ignored) {
+            }
+            final Release found = release;
+            main.post(() -> {
+                busy = false;
+                if (activity.isFinishing() || activity.isDestroyed()) return;
+                long installed = installedVersion(activity);
+                if (found == null) {
+                    if (manual) toast(activity, german ? "Keine Verbindung zu GitHub. Bitte später erneut versuchen."
+                            : "Could not reach GitHub. Please try again later.");
+                } else if (found.version > installed) {
+                    offer(activity, found);
+                } else if (manual) {
+                    toast(activity, german ? "Du hast schon die neueste Version (1.0." + installed + ")."
+                            : "You already have the latest version (1.0." + installed + ").");
+                }
+            });
+        });
+    }
+
+    private static void offer(Activity activity, Release release) {
+        boolean german = german();
+        new AlertDialog.Builder(activity)
+                .setTitle(german ? "Update verfügbar" : "Update available")
+                .setMessage(german
+                        ? "Sunrise Clock 1.0." + release.version + " ist da (du hast 1.0." + installedVersion(activity) + ").\n\n"
+                          + "Dein gestellter Wecker und deine Einstellungen bleiben erhalten."
+                        : "Sunrise Clock 1.0." + release.version + " is available (you have 1.0." + installedVersion(activity) + ").\n\n"
+                          + "Your alarm and settings are kept.")
+                .setPositiveButton(german ? "Jetzt installieren" : "Install now", (d, w) -> install(activity, release))
+                .setNegativeButton(german ? "Später" : "Later", null)
+                .show();
+    }
+
+    private static void install(Activity activity, Release release) {
+        boolean german = german();
+        // Einmalig nötig: Android muss der App erlauben, Updates zu installieren
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.getPackageManager().canRequestPackageInstalls()) {
+            new AlertDialog.Builder(activity)
+                    .setTitle(german ? "Erlaubnis nötig" : "Permission needed")
+                    .setMessage(german
+                            ? "Erlaube im nächsten Schritt „Aus dieser Quelle zulassen“. Danach zurück zur App und „Nach Updates suchen“ antippen."
+                            : "In the next step, turn on “Allow from this source”. Then come back and tap “Check for updates”.")
+                    .setPositiveButton(german ? "Weiter" : "Continue", (d, w) -> {
+                        try {
+                            activity.startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
+                                    Uri.parse("package:" + activity.getPackageName())));
+                        } catch (RuntimeException ignored) {
+                        }
+                    })
+                    .setNegativeButton(german ? "Abbrechen" : "Cancel", null)
+                    .show();
+            return;
+        }
+        if (busy) return;
+        busy = true;
+        toast(activity, german ? "Update wird geladen …" : "Downloading update …");
+        Context app = activity.getApplicationContext();
+        worker.execute(() -> {
+            String error = null;
+            try {
+                downloadAndInstall(app, release.apkUrl);
+            } catch (Exception e) {
+                error = e.getMessage();
+            }
+            final String failed = error;
+            main.post(() -> {
+                busy = false;
+                if (failed != null) toast(app, (german ? "Update fehlgeschlagen: " : "Update failed: ") + failed);
+            });
+        });
+    }
+
+    /** Lädt die APK direkt in eine Installations-Sitzung; Android zeigt danach seinen Bestätigungsdialog. */
+    private static void downloadAndInstall(Context context, String url) throws Exception {
+        PackageInstaller installer = context.getPackageManager().getPackageInstaller();
+        PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
+        params.setAppPackageName(context.getPackageName());
+        int id = installer.createSession(params);
+        try (PackageInstaller.Session session = installer.openSession(id)) {
+            HttpURLConnection connection = open(url);
+            try (InputStream in = connection.getInputStream();
+                 OutputStream out = session.openWrite(APK_NAME, 0, connection.getContentLengthLong())) {
+                byte[] buffer = new byte[65536];
+                int n;
+                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                session.fsync(out);
+            } finally {
+                connection.disconnect();
+            }
+            Intent status = new Intent(context, UpdateReceiver.class).setAction(ACTION_INSTALLED);
+            int flags = PendingIntent.FLAG_UPDATE_CURRENT
+                    | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
+            PendingIntent pending = PendingIntent.getBroadcast(context, 41, status, flags);
+            session.commit(pending.getIntentSender());
+        } catch (Exception e) {
+            installer.abandonSession(id);
+            throw e;
+        }
+    }
+
+    private static Release fetchLatest() throws Exception {
+        HttpURLConnection connection = open(LATEST);
+        connection.setRequestProperty("Accept", "application/vnd.github+json");
+        String body;
+        try (InputStream in = connection.getInputStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buffer = new byte[8192];
+            int n;
+            while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+            body = out.toString("UTF-8");
+        } finally {
+            connection.disconnect();
+        }
+        JSONObject json = new JSONObject(body);
+        // Tag "apk-1.0.13": die letzte Zahl ist die Versionsnummer (versionCode) der APK
+        String tag = json.optString("tag_name", "");
+        long version = Long.parseLong(tag.substring(tag.lastIndexOf('.') + 1));
+        JSONArray assets = json.getJSONArray("assets");
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject asset = assets.getJSONObject(i);
+            if (APK_NAME.equals(asset.optString("name"))) {
+                return new Release(version, asset.getString("browser_download_url"));
+            }
+        }
+        throw new IllegalStateException("no apk");
+    }
+
+    private static HttpURLConnection open(String url) throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
+        connection.setConnectTimeout(15_000);
+        connection.setReadTimeout(30_000);
+        connection.setInstanceFollowRedirects(true);
+        connection.setRequestProperty("User-Agent", "SunriseClock-Android");
+        int code = connection.getResponseCode();
+        if (code != HttpURLConnection.HTTP_OK) {
+            connection.disconnect();
+            throw new IllegalStateException("HTTP " + code);
+        }
+        return connection;
+    }
+
+    @SuppressWarnings("deprecation")
+    static long installedVersion(Context context) {
+        try {
+            PackageInfo info = context.getPackageManager().getPackageInfo(context.getPackageName(), 0);
+            return Build.VERSION.SDK_INT >= Build.VERSION_CODES.P ? info.getLongVersionCode() : info.versionCode;
+        } catch (PackageManager.NameNotFoundException e) {
+            return 0;
+        }
+    }
+
+    static boolean german() {
+        return "de".equals(Locale.getDefault().getLanguage());
+    }
+
+    static void toast(Context context, String text) {
+        Toast.makeText(context, text, Toast.LENGTH_LONG).show();
+    }
+
+    private static final class Release {
+        final long version;
+        final String apkUrl;
+
+        Release(long version, String apkUrl) {
+            this.version = version;
+            this.apkUrl = apkUrl;
+        }
+    }
+}
