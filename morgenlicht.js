@@ -1086,6 +1086,13 @@ flashDlg.addEventListener('close', () => { clearTimeout(flashTimer); if (confirm
 $('preview').addEventListener('click', event => start({preview:true}, event.currentTarget));
 $('sleepOnly').addEventListener('click', event => start({sleepOnly:true}, event.currentTarget));
 $('diagBtn').addEventListener('click', () => void runDiagnostics());
+// Android-App: Update-Funktion (neue Version aus GitHub-Releases installieren)
+if (alarmNative && typeof alarmNative.checkUpdate === 'function') {
+  const updateBtn = $('updateBtn');
+  updateBtn.hidden = false;
+  try { updateBtn.title = t('Installiert: Version ') + '1.0.' + alarmNative.appVersion(); } catch {}
+  updateBtn.addEventListener('click', () => { try { alarmNative.checkUpdate(); } catch {} });
+}
 $('diagClose').addEventListener('click', () => diagDlg.close());
 $('diagCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(diagText); setText('diagNote', t('Ergebnis kopiert.')); }

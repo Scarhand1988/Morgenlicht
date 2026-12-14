@@ -155,6 +155,9 @@ public class MainActivity extends Activity {
         if (savedInstanceState == null || web.restoreState(savedInstanceState) == null) {
             web.loadUrl(START);
         }
+
+        // Update-Suche nur bei normalem Öffnen, nie wenn der Wecker die App geöffnet hat
+        if (savedInstanceState == null && !alarmLaunch && !AlarmService.running()) Updater.autoCheck(this);
     }
 
     @Override
@@ -365,6 +368,18 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void vibrate(boolean on) {
             AlarmSound.vibrate(MainActivity.this, on);
+        }
+
+        /** "Nach Updates suchen" in den Einstellungen. */
+        @JavascriptInterface
+        public void checkUpdate() {
+            runOnUiThread(() -> Updater.check(MainActivity.this, true));
+        }
+
+        /** Installierte Versionsnummer, z. B. 13 für 1.0.13. */
+        @JavascriptInterface
+        public double appVersion() {
+            return Updater.installedVersion(MainActivity.this);
         }
 
         /** Name des gespeicherten eigenen Tons (leer, wenn keiner da ist). */
