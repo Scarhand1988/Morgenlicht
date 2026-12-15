@@ -1,0 +1,2443 @@
+<!doctype html>
+<html lang="de">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width, initial-scale=1"
+  /><title>Sunrise Clock · V6</title>
+  <style>
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      background: #080e18;
+      color: #faf7f4;
+      font:
+        15px system-ui,
+        sans-serif;
+      --a: #ffc28c;
+      --m: #a7b3c6;
+      --bg: #101824;
+    }
+    main,
+    dialog {
+      width: min(100%, 450px);
+      margin: auto;
+      background: var(--bg);
+      color: inherit;
+    }
+    main {
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+    }
+    button,
+    input,
+    select {
+      font: inherit;
+      color: inherit;
+    }
+    button {
+      background: none;
+      border: none;
+      padding: 0;
+      cursor: pointer;
+    }
+    button:active {
+      transform: scale(0.97);
+    }
+    svg {
+      width: 24px;
+      height: 24px;
+      stroke: currentColor;
+      fill: none;
+      stroke-width: 1.65;
+      stroke-linecap: round;
+      stroke-linejoin: round;
+      vertical-align: middle;
+    }
+    header {
+      position: relative;
+      height: clamp(317px, 100svh - 465px, 460px);
+      text-align: center;
+      isolation: isolate;
+    }
+    canvas {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      z-index: -1;
+    }
+    aside,
+    .row,
+    nav,
+    h2,
+    #days {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    aside {
+      padding: 18px 22px 0;
+      font-weight: 600;
+      font-size: 17px;
+      letter-spacing: -0.4px;
+    }
+    aside svg:first-child {
+      color: var(--a);
+      margin-right: 6px;
+    }
+    aside button svg:first-child {
+      color: white;
+      margin: 0;
+    }
+    .circle {
+      background: #ffffff10;
+      border: 1px solid #ffffff20;
+      width: 42px;
+      height: 42px;
+      border-radius: 50%;
+    }
+    #label,
+    #phase {
+      text-transform: uppercase;
+      letter-spacing: 2px;
+      font-size: 11px;
+      font-weight: 600;
+      margin-top: clamp(15px, 3vh, 33px);
+    }
+    #time,
+    #sim {
+      font-size: clamp(72px, 21vw, 94px);
+      font-weight: 300;
+      letter-spacing: -4px;
+      line-height: 1.16;
+      font-variant-numeric: tabular-nums;
+      position: relative;
+    }
+    #time svg {
+      position: absolute;
+      right: -24px;
+      top: 24%;
+      width: 16px;
+      opacity: 0.8;
+    }
+    #until {
+      font-size: 14px;
+    }
+    #start {
+      position: absolute;
+      bottom: 12px;
+      width: 100%;
+      color: #ffe0bf;
+      font-size: 13px;
+    }
+    #start svg {
+      margin-right: 7px;
+      width: 20px;
+    }
+    section {
+      padding: 0 5.2% 16px;
+      flex: 1;
+      display: grid;
+      align-content: space-evenly;
+      gap: 14px;
+    }
+    .row {
+      width: 100%;
+      text-align: left;
+      gap: 12px;
+      min-height: 69px;
+      font-weight: 550;
+    }
+    .row span {
+      flex: 1;
+    }
+    .row small {
+      display: block;
+      color: var(--m);
+      font-weight: 400;
+      font-size: 13px;
+      margin-top: 4px;
+    }
+    #days {
+      gap: 5px;
+      margin-top: -10px;
+    }
+    #days button {
+      flex: 1;
+      border: 1px solid transparent;
+      border-radius: 15px;
+      background: #1a2535;
+      font-size: 13px;
+      padding: 10px 0;
+      color: var(--m);
+    }
+    #days small {
+      display: block;
+      font-size: 10px;
+      margin-top: 5px;
+    }
+    #days .on,
+    .on.choice {
+      color: var(--a);
+      background: #392e2b;
+      border-color: #785440;
+    }
+    article {
+      padding: 0 15px;
+      border-radius: 22px;
+      background: #1b2635;
+    }
+    article .row + .row,
+    dialog .row + .row {
+      border-top: 1px solid #ffffff12;
+    }
+    i {
+      display: grid;
+      place-items: center;
+      width: 40px;
+      height: 40px;
+      border-radius: 14px;
+      background: #3f3330;
+      color: var(--a);
+    }
+    article button + button i {
+      background: #2a3b50;
+      color: #b1d6fa;
+    }
+    .row > svg {
+      width: 17px;
+      color: var(--m);
+    }
+    .cta,
+    .choice {
+      width: 100%;
+      min-height: 53px;
+      border-radius: 18px;
+      font-weight: 600;
+      background: linear-gradient(110deg, #ffcf9e, #ffad79);
+      color: #322116;
+    }
+    .cta svg {
+      margin-right: 8px;
+      width: 20px;
+    }
+    nav {
+      justify-content: space-evenly;
+      border-top: 1px solid #ffffff12;
+      padding: 15px 0 20px;
+    }
+    nav button {
+      width: 33%;
+      font-size: 11px;
+      color: var(--m);
+    }
+    nav svg {
+      display: block;
+      margin: 0 auto 6px;
+    }
+    nav button:first-child,
+    output {
+      color: var(--a);
+    }
+    input {
+      accent-color: var(--a);
+    }
+    input[type='checkbox'] {
+      appearance: none;
+      width: 48px;
+      height: 29px;
+      background: #465366;
+      border-radius: 30px;
+      margin: 0;
+      cursor: pointer;
+      padding: 4px;
+    }
+    input[type='checkbox']:before {
+      display: block;
+      content: '';
+      background: white;
+      width: 21px;
+      height: 21px;
+      border-radius: 50%;
+      transition: 0.2s;
+    }
+    input:checked {
+      background: var(--a);
+    }
+    input:checked:before {
+      transform: translateX(19px);
+      background: #34221a;
+    }
+    dialog {
+      border: none;
+      background: #172231;
+      border-radius: 25px;
+      padding: 22px;
+      max-height: 94dvh;
+    }
+    dialog::backdrop {
+      background: #030712aa;
+      backdrop-filter: blur(5px);
+    }
+    h2 {
+      font-size: 21px;
+      margin: 0 0 14px;
+    }
+    p {
+      line-height: 1.5;
+      color: var(--m);
+      font-size: 14px;
+    }
+    input[type='time'],
+    select {
+      background: #101824;
+      color-scheme: dark;
+      padding: 10px;
+      border: none;
+      border-radius: 14px;
+    }
+    input[type='time'] {
+      width: 100%;
+      font-size: 43px;
+      text-align: center;
+      color: var(--a);
+    }
+    input[type='range'] {
+      width: 100%;
+      margin: 0;
+    }
+    .choice {
+      background: #233145;
+      color: white;
+      border: 1px solid #ffffff15;
+      margin: 4px 0;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 6px;
+    }
+    dialog .cta {
+      margin-top: 14px;
+    }
+    #demo {
+      isolation: isolate;
+      padding: 22px;
+      height: 100dvh;
+      max-height: 100dvh;
+      max-width: 100%;
+      text-align: center;
+      background: #030406;
+      border-radius: 0;
+    }
+    #demo[open] {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+    }
+    #demo > .circle {
+      align-self: end;
+    }
+    #phase {
+      margin-top: 12vh;
+    }
+    footer {
+      margin-top: auto;
+      width: 100%;
+    }
+    progress {
+      width: 100%;
+      accent-color: var(--a);
+      height: 6px;
+    }
+    footer p {
+      color: white;
+    }
+    #hold {
+      touch-action: none;
+      user-select: none;
+    }
+    #hold:active {
+      filter: brightness(0.7);
+    }
+    @media (max-height: 770px) {
+      section {
+        gap: 10px;
+      }
+      header {
+        height: 300px;
+      }
+      #label {
+        margin-top: 10px;
+      }
+      #time {
+        font-size: 72px;
+      }
+      .row {
+        min-height: 62px;
+      }
+      nav {
+        padding: 11px 0;
+      }
+    }
+    @media (min-width: 500px) {
+      main {
+        border-radius: 26px;
+        overflow: hidden;
+      }
+    }
+    @media (max-height: 840px) {
+      header {
+        height: clamp(335px, 100svh - 425px, 415px);
+      }
+      aside {
+        padding-top: 10px;
+      }
+      #label {
+        margin-top: 5px;
+      }
+      #time {
+        font-size: 66px;
+      }
+      #until {
+        font-size: 13px;
+        text-shadow: 0 1px 5px #0b101d;
+      }
+      #start {
+        bottom: 4px;
+      }
+      section {
+        gap: 9px;
+        padding-bottom: 10px;
+      }
+      .row {
+        min-height: 62px;
+      }
+      nav {
+        padding: 10px 0;
+      }
+    }
+    #scenes {
+      background: #0b1528aa;
+      border: 1px solid #ffffff44;
+      display: flex;
+      align-items: center;
+      gap: 7px;
+      border-radius: 22px;
+      padding: 8px 13px;
+      font-size: 13px;
+      font-weight: 550;
+      min-height: 40px;
+      backdrop-filter: blur(8px);
+    }
+    #scenes svg {
+      width: 17px;
+      height: 17px;
+      margin: 0;
+      color: #ffd2a9;
+    }
+    aside {
+      gap: 7px;
+    }
+    aside > span {
+      margin-right: auto;
+    }
+    aside > button.circle {
+      flex-shrink: 0;
+    }
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 10px;
+    }
+    .tile,
+    .pick {
+      position: relative;
+      overflow: hidden;
+      border-radius: 17px;
+    }
+    .pick {
+      width: 100%;
+      height: clamp(113px, 17svh, 173px);
+      display: block;
+      text-align: left;
+      background: #182134;
+    }
+    .pick canvas {
+      z-index: 0;
+    }
+    .pick span {
+      position: absolute;
+      inset: auto 0 0;
+      background: linear-gradient(transparent, #070f20ef);
+      padding: 32px 10px 12px;
+      font-weight: 600;
+      font-size: 14px;
+    }
+    .picked:after {
+      content: '';
+      position: absolute;
+      inset: 0;
+      border: 2px solid #ffc08b;
+      border-radius: 17px;
+    }
+    .heart {
+      position: absolute;
+      right: 4px;
+      top: 4px;
+      width: 38px;
+      height: 38px;
+      border-radius: 50%;
+      background: #0005;
+      font-size: 23px;
+    }
+    .heart[aria-pressed='true'] {
+      color: #ffb88a;
+    }
+    details {
+      margin-top: 14px;
+      font-size: 13px;
+    }
+    details a {
+      color: var(--a);
+    }
+    #demo.light #sim {
+      color: #402111 !important;
+    }
+    #demo.light #phase,
+    #demo.light footer p {
+      color: #402111;
+      text-shadow: 0 1px 8px #fff5;
+    }
+    #demo.light .circle {
+      background: #30212466;
+    }
+    #phase,
+    #sim,
+    #until,
+    #time {
+      text-shadow: 0 1px 12px #070d2277;
+    }
+    #demo footer .choice {
+      background: #142137db;
+    }
+    @media (max-width: 405px) {
+      aside {
+        padding-inline: 13px;
+        font-size: 14px;
+      }
+      #scenes {
+        font-size: 12px;
+        padding: 7px 10px;
+      }
+      aside > span b {
+        display: none;
+      }
+    }
+    @media (max-width: 350px) {
+      aside {
+        padding-inline: 8px;
+      }
+      #scenes svg {
+        display: none;
+      }
+      .pick span {
+        font-size: 12px;
+      }
+    }
+    #profiles {
+      display: flex;
+      gap: 6px;
+      padding-top: 6px;
+    }
+    #profiles button {
+      flex: 1;
+      background: #192536;
+      color: #b9c9de;
+      border-radius: 20px;
+      font-size: 13px;
+      padding: 10px 0;
+    }
+    #profiles [aria-pressed='true'] {
+      color: #ffcca7;
+      background: #422f29;
+    }
+    #profiles + div .row {
+      min-height: 51px;
+    }
+    #days {
+      margin-top: 0;
+    }
+    section {
+      gap: 9px;
+    }
+    #scenes {
+      white-space: nowrap;
+    }
+    #panel .row {
+      min-height: 53px;
+    }
+    #panel select {
+      max-width: 60%;
+    }
+    #panel h3 {
+      margin: 18px 0 6px;
+      color: var(--a);
+      font-size: 15px;
+    }
+    #panel summary {
+      padding: 14px 0;
+    }
+    #panel .mixrow {
+      display: flex;
+      gap: 8px;
+      align-items: center;
+      margin: 10px 0;
+    }
+    #panel .mixrow select {
+      width: 44%;
+      font-size: 13px;
+      padding: 9px 5px;
+    }
+    #panel .mixrow input {
+      flex: 1;
+      min-width: 40px;
+    }
+    #panel .mixrow output {
+      font-size: 12px;
+      width: 40px;
+    }
+    #demo footer {
+      padding: 14px 10px;
+      background: linear-gradient(transparent, #07132666);
+      border-radius: 24px;
+    }
+    #demo footer p {
+      text-shadow: 0 1px 5px #000;
+    }
+    #demo.light footer p {
+      text-shadow: none;
+    }
+    #demo #phase {
+      margin-top: 8vh;
+    }
+    #demo.dark > * {
+      opacity: 0;
+    }
+    #demo.dark {
+      background: black;
+    }
+    #demo.dark:focus-within {
+      outline: none;
+    }
+    #demo.dark footer {
+      pointer-events: none;
+    }
+    #demo.dark .circle {
+      pointer-events: none;
+    }
+    #label {
+      letter-spacing: 1.4px;
+    }
+    #panel .choice {
+      padding: 6px;
+    }
+    #panel p {
+      margin: 8px 0;
+    }
+    #panel input[type='checkbox'] {
+      flex-shrink: 0;
+    }
+    @media (max-width: 370px) {
+      aside > span {
+        font-size: 14px;
+      }
+      #scenes {
+        font-size: 11px;
+      }
+    }
+    .actions {
+      display: grid;
+      grid-template-columns: 1fr 32%;
+      align-items: center;
+      gap: 10px;
+    }
+    #notice {
+      font-size: 13px;
+      text-align: center;
+      color: #ffca99;
+      line-height: 1.35;
+      margin-top: 3px;
+    }
+    #notice:empty {
+      display: none;
+    }
+    header {
+      height: clamp(295px, 100svh - 530px, 415px);
+    }
+    @media (max-height: 820px) {
+      #time {
+        font-size: 58px;
+      }
+      #label {
+        margin-top: 0;
+      }
+    }
+  </style>
+  <main>
+    <header>
+      <canvas id="sky"></canvas>
+      <aside>
+        <span><b data-i="rise"></b> Sunrise Clock</span
+        ><button id="scenes" onclick="scenePanel()"></button
+        ><button
+          aria-label="Einstellungen"
+          class="circle"
+          data-i="gear"
+          onclick="settings()"
+        ></button>
+      </aside>
+      <div id="label"></div>
+      <button id="time" onclick="edit()"></button>
+      <div id="until"></div>
+      <div id="start"></div>
+    </header>
+    <section>
+      <div id="profiles"></div>
+      <div>
+        <label class="row"
+          ><span id="alarm"></span
+          ><input
+            type="checkbox"
+            id="enabled"
+            onchange="
+              this.checked ? live() : host.cancel();
+              render();
+            "
+        /></label>
+        <div id="days"></div>
+      </div>
+      <article>
+        <button class="row" onclick="light()">
+          <i data-i="sun"></i><span id="lightInfo"></span
+          ><b data-i="arrow"></b></button
+        ><button class="row" onclick="sound()">
+          <i data-i="sound"></i><span id="tone"></span><b data-i="arrow"></b>
+        </button>
+      </article>
+      <div>
+        <div class="actions">
+          <button id="armNow" class="cta" onclick="live()"></button
+          ><button class="choice" id="test" onclick="preview()"></button>
+        </div>
+        <div id="notice" role="status"></div>
+      </div>
+    </section>
+    <nav>
+      <button onclick="live()">
+        <b data-i="clock"></b><span id="n1"></span></button
+      ><button onclick="sleep()">
+        <b data-i="moon"></b><span id="n2"></span></button
+      ><button onclick="preview(2)">
+        <b data-i="star"></b><span id="n3"></span>
+      </button>
+    </nav>
+  </main>
+  <dialog id="panel"></dialog>
+  <dialog id="demo">
+    <canvas id="scene"></canvas
+    ><button class="circle" onclick="demoEl.close()" aria-label="Schließen">
+      ✕
+    </button>
+    <div id="phase"></div>
+    <div id="sim"></div>
+    <footer id="foot"></footer>
+  </dialog>
+  <script>
+    const cloneData = (value) => JSON.parse(JSON.stringify(value));
+    const host = parent.Sunrise;
+    if (!host) location.replace('../Morgenlicht.html');
+    const $ = (id) => document.getElementById(id),
+      panelEl = $('panel'),
+      demoEl = $('demo'),
+      paths = {
+        rise: 'M2 18h20M6 21h12M5 15a7 7 0 0 1 14 0M12 2v3M2 7l2 2M22 7l-2 2M12 15V10m-3 3 3-3 3 3',
+        gear: 'M9 5l1-3h4l1 3 2 1 3-.5 2 3.5-2 2v2l2 2-2 3.5-3-.5-2 1-1 3h-4l-1-3-2-1-3 .5L2 15l2-2v-2L2 9l2-3.5L7 6Z M15.5 12a3.5 3.5 0 1 1-7 0 3.5 3.5 0 1 1 7 0',
+        edit: 'M4 16 17 3l4 4L8 20l-5 1ZM14 6l4 4',
+        sun: 'M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.5 1.5m11 11L19 19M5 19l1.5-1.5m11-11L19 5',
+        arrow: 'm9 6 6 6-6 6',
+        sound: 'M3 10v4m4-8v12m5-15v18m5-15v12m4-8v4',
+        play: 'M7 4 20 12 7 20Z',
+        clock:
+          'M20 13a8 8 0 1 1-16 0 8 8 0 1 1 16 0M12 9v4l3 2M2 6l4-4m12 0 4 4M6 19l-2 3m14-3 2 3',
+        moon: 'M20 15A9 9 0 0 1 9 3a9 9 0 1 0 11 12ZM17 3v6m-3-3h6',
+        star: 'M3 4h18v16H3zM12 7l1.5 3.5L17 12l-3.5 1.5L12 17l-1.5-3.5L7 12l3.5-1.5Z',
+      };
+    function ic(k) {
+      return '<svg viewBox="0 0 24 24"><path d="' + paths[k] + '"/></svg>';
+    }
+    document
+      .querySelectorAll('[data-i]')
+      .forEach((e) => (e.innerHTML = ic(e.dataset.i)));
+    const days = [1, 1, 1, 1, 1, 0, 0],
+      times = days.map((x) => (x ? '06:30' : '08:00')),
+      s = {
+        en: false,
+        duration: 20,
+        brightness: 85,
+        sun: true,
+        light: true,
+        early: true,
+        tone: 10,
+        calendar: true,
+        night: true,
+      },
+      t = (a, b) => (s.en ? b : a),
+      week = () =>
+        t(
+          'Montag Dienstag Mittwoch Donnerstag Freitag Samstag Sonntag',
+          'Monday Tuesday Wednesday Thursday Friday Saturday Sunday',
+        ).split(' '),
+      tones = () =>
+        t(
+          'Meer Regen Wald Bach Fluss Nachtigall Frösche Gewitter Wind Stille',
+          'Ocean Rain Forest Stream River Nightingale Frogs Thunderstorm Wind Silence',
+        )
+          .split(' ')
+          .concat(
+            t(
+              [
+                'Bach & Vögel',
+                'Meeresbrandung',
+                'Waldmorgen',
+                'Wiesenvögel',
+                'Höhenwind',
+              ],
+              [
+                'Stream & birds',
+                'Rolling waves',
+                'Forest dawn',
+                'Meadow birds',
+                'High wind',
+              ],
+            ),
+          ),
+      fmt = (d) => d.toTimeString().slice(0, 5);
+    function next() {
+      for (let n = 0; n < 8; n++) {
+        let d = new Date();
+        d.setDate(d.getDate() + n);
+        let i = (d.getDay() + 6) % 7;
+        d.setHours(...times[i].split(':'), 0, 0);
+        if (days[i] && d > Date.now()) return { d, i, n };
+      }
+      return { i: 0, d: new Date() };
+    }
+    function render() {
+      const state = host.state();
+      $('enabled').checked = !!state.end;
+      $('armNow').textContent = state.resume
+        ? t('Wecker fortsetzen', 'Resume alarm')
+        : state.end
+          ? t('Wecker aktualisieren', 'Update alarm')
+          : t('Wecker stellen', 'Set alarm');
+      $('notice').textContent = state.end
+        ? t('Aktiv bis ', 'Armed for ') +
+          new Date(state.end).toLocaleString(s.en ? 'en-GB' : 'de-DE', {
+            weekday: 'short',
+            hour: '2-digit',
+            minute: '2-digit',
+          })
+        : state.message;
+      persist();
+      $('profiles').innerHTML = names()
+        .map(
+          (n, i) =>
+            '<button aria-pressed="' +
+            (active === i) +
+            '" onclick="useProfile(' +
+            i +
+            ')">' +
+            n +
+            '</button>',
+        )
+        .join('');
+      let { i, d, n } = next(),
+        on = days.some(Boolean),
+        mins = Math.ceil((d - Date.now()) / 60000),
+        a = week().map((w) => w.slice(0, 2)),
+        repeat =
+          days.join('') === '1111100'
+            ? t('Montag bis Freitag', 'Monday to Friday')
+            : days.every(Boolean)
+              ? t('Jeden Tag', 'Every day')
+              : a.filter((_, j) => days[j]).join(' · ');
+      function put(id, v) {
+        $(id).innerHTML = v;
+      }
+      put(
+        'label',
+        on ? t('Geplante Weckzeit', 'Planned alarm') : t('Einmalig', 'Once'),
+      );
+      put('time', times[i] + ic('edit'));
+      put(
+        'until',
+        on
+          ? (n === 0
+              ? t('Heute', 'Today')
+              : n === 1
+                ? t('Morgen', 'Tomorrow')
+                : week()[i]) +
+              ' · in ' +
+              Math.floor(mins / 60) +
+              ' h ' +
+              (mins % 60) +
+              ' min'
+          : t('Ohne Wiederholung', 'No repeat'),
+      );
+      put(
+        'start',
+        ic('rise') +
+          (on && s.light
+            ? t('Licht beginnt um ', 'Light starts at ') +
+              fmt(new Date(+d - s.duration * 60000))
+            : t('Licht aus', 'Light off')),
+      );
+      put('alarm', names()[active] + '<small>' + repeat + '</small>');
+      put(
+        'days',
+        a
+          .map(
+            (v, j) =>
+              '<button class="' +
+              (days[j] ? 'on' : '') +
+              '" onclick="edit(' +
+              j +
+              ')">' +
+              v +
+              '<small>' +
+              (days[j] ? times[j] : '—') +
+              '</small></button>',
+          )
+          .join(''),
+      );
+      put(
+        'lightInfo',
+        t('Sonnenaufgang', 'Sunrise') +
+          '<small>' +
+          (s.light
+            ? s.duration +
+              ' min · ' +
+              s.brightness +
+              ' % ' +
+              t('Helligkeit', 'brightness')
+            : t('Aus', 'Off')) +
+          '</small>',
+      );
+      put(
+        'tone',
+        t('Klangmixer', 'Sound mixer') +
+          '<small>' +
+          mixName() +
+          ' · ' +
+          s.volume +
+          ' %</small>',
+      );
+      put(
+        'scenes',
+        ic('rise') +
+          (randomDay ? t('Überraschung', 'Surprise') : titles()[selected]) +
+          ' ⌄',
+      );
+      put('test', ic('play') + t('Test', 'Test'));
+      put('n1', t('Wecker', 'Alarm'));
+      put('n2', t('Einschlafen', 'Sleep'));
+      put('n3', t('Nachtansicht', 'Night mode'));
+      paint(
+        $('sky'),
+        randomDay ? 0.42 : on ? (innerHeight <= 840 ? 0.6 : 0.74) : 0.1,
+        randomDay ? 4 : selected,
+      );
+    }
+    const titles = () =>
+      t(
+        [
+          'Alpenmorgen',
+          'Tropenstrand',
+          'Zauberwald',
+          'Toskana',
+          'Über den Wolken',
+          'Pure Light',
+        ],
+        [
+          'Alpine dawn',
+          'Tropical beach',
+          'Magic forest',
+          'Tuscany',
+          'Above the clouds',
+          'Pure Light',
+        ],
+      );
+    let selected = 0,
+      playing = 0,
+      randomDay = false,
+      fav = [];
+    const sounds = [
+      'meer',
+      'regen',
+      'wald',
+      'bach',
+      'fluss',
+      'nachtigall',
+      'froesche',
+      'gewitter',
+    ]
+      .map((n) => '../sounds/' + n + '.wav')
+      .concat([
+        '8.mp3',
+        null,
+        '10.mp3',
+        '11.mp3',
+        '12.mp3',
+        '13.mp3',
+        '14.mp3',
+      ]);
+    const names = () =>
+      t(['Arbeit', 'Wochenende', 'Urlaub'], ['Work', 'Weekend', 'Holiday']);
+    let active = 0,
+      library = [],
+      profiles = [0, 1, 2].map((i) => ({
+        s: {
+          ...s,
+          duration: [20, 30, 25][i],
+          volume: [45, 32, 28][i],
+          backup: 5,
+          linger: 5,
+          bed: 20,
+          shuffle: false,
+          pool: [10, 11, 12, 13, 14],
+          mix: [
+            [
+              [10, 80],
+              [0, 0],
+              [9, 0],
+            ],
+            [
+              [2, 80],
+              [9, 0],
+              [9, 0],
+            ],
+            [
+              [11, 80],
+              [9, 0],
+              [9, 0],
+            ],
+          ][i],
+        },
+        days: [...['1111100', '0000011', '1111111'][i]].map(Number),
+        times: Array(7).fill(['06:30', '08:00', '09:00'][i]),
+        selected: [0, 2, 1][i],
+        randomDay: false,
+        fav: [],
+        enabled: true,
+      }));
+    const init = host.state();
+    if (init.saved) {
+      let p = profiles[0],
+        old = init.saved;
+      p.days = p.days.map((_, j) => +old.days.includes((j + 1) % 7));
+      p.times = p.times.map((_, j) => old.times[(j + 1) % 7] || old.wake);
+      Object.assign(p.s, old.options);
+      if (old.id >= 0) {
+        p.s.mix = [
+          [old.id, 100],
+          [9, 0],
+          [9, 0],
+        ];
+        p.s.manual = true;
+      }
+    }
+    try {
+      let d = JSON.parse(localStorage.sunrise6);
+      if (d) {
+        profiles = d.profiles;
+        active = d.active;
+        library = d.library;
+      }
+    } catch {}
+    function restore() {
+      let p = profiles[active];
+      Object.assign(s, p.s);
+      days.splice(0, 7, ...p.days);
+      times.splice(0, 7, ...p.times);
+      selected = p.selected;
+      randomDay = p.randomDay;
+      fav = p.fav;
+      $('enabled').checked = p.enabled;
+    }
+    restore();
+    s.en = init.en;
+    document.documentElement.lang = s.en ? 'en' : 'de';
+    function persist() {
+      profiles[active] = cloneData({
+        s,
+        days,
+        times,
+        selected,
+        randomDay,
+        fav,
+        enabled: $('enabled').checked,
+      });
+      try {
+        localStorage.sunrise6 = JSON.stringify({ profiles, active, library });
+      } catch {
+        $('label').title = 'Session only';
+      }
+    }
+    function useProfile(i) {
+      persist();
+      let { night, en } = s;
+      active = i;
+      restore();
+      Object.assign(s, { night, en });
+      render();
+    }
+    function pick(list, offset = 0) {
+      let d = next().d;
+      return list[
+        (Math.floor(
+          Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 86400000,
+        ) +
+          active +
+          offset) %
+          list.length
+      ];
+    }
+    function current() {
+      return randomDay ? pick(fav.length ? fav : [0, 1, 2, 3, 4]) : selected;
+    }
+    function sample(list) {
+      return list[Math.floor(Math.random() * list.length)];
+    }
+    function setScene(i) {
+      randomDay = false;
+      selected = (i + 6) % 6;
+      if (!s.manual) {
+        s.mix = [
+          [sceneTone(selected), 80],
+          [9, 0],
+          [9, 0],
+        ];
+        s.shuffle = false;
+        if (selected === 5) s.backup = 0;
+      }
+      persist();
+      render();
+    }
+    function sceneTone(i) {
+      return [10, 11, 2, 13, 14, 9][i];
+    }
+    function scenePanel() {
+      sheet(
+        t('Szene wählen', 'Choose scene'),
+        '<div class="cards">' +
+          titles()
+            .map(
+              (n, i) =>
+                '<div class="tile"><button class="pick ' +
+                (!randomDay && i === selected ? 'picked' : '') +
+                '" onclick="setScene(' +
+                i +
+                ');panelEl.close()"><canvas id="tile' +
+                i +
+                '"></canvas><span>' +
+                n +
+                '</span></button><button class="heart" aria-label="' +
+                t('Favorit', 'Favorite') +
+                ' ' +
+                n +
+                '" aria-pressed="' +
+                fav.includes(i) +
+                '" onclick="heart(' +
+                i +
+                ',this)">' +
+                (fav.includes(i) ? '♥' : '♡') +
+                '</button></div>',
+            )
+            .join('') +
+          '</div><label class="row"><span>' +
+          t('Heute Morgen in …', 'This morning in …') +
+          '<small>' +
+          t(
+            'Aus deinen ♥ oder allen Orten. Vorschau per Zufall.',
+            'From ♥ or all places. Random preview.',
+          ) +
+          '</small></span><input type="checkbox" ' +
+          (randomDay ? 'checked' : '') +
+          ' onchange="randomDay=this.checked;persist();render();scenePanel()"></label><button class="choice" onclick="preview()">' +
+          ic('play') +
+          ' ' +
+          t('Szene testen', 'Preview scene') +
+          '</button>',
+      );
+      drawTiles();
+    }
+    function drawTiles() {
+      for (let i = 0; i < 6; i++)
+        if ($('tile' + i) && panelEl.open) paint($('tile' + i), 0.82, i);
+    }
+    function heart(i, b) {
+      fav = fav.includes(i) ? fav.filter((x) => x !== i) : fav.concat(i);
+      b.textContent = fav.includes(i) ? '♥' : '♡';
+      b.setAttribute('aria-pressed', fav.includes(i));
+      render();
+    }
+    let startX = 0,
+      startY = 0;
+    const header = document.querySelector('header');
+    header.addEventListener(
+      'touchstart',
+      (e) => {
+        startX = e.touches[0].clientX;
+        startY = e.touches[0].clientY;
+      },
+      { passive: true },
+    );
+    header.addEventListener(
+      'touchend',
+      (e) => {
+        let dx = e.changedTouches[0].clientX - startX,
+          dy = e.changedTouches[0].clientY - startY;
+        if (Math.abs(dx) > 55 && Math.abs(dx) > Math.abs(dy) * 1.6)
+          setScene(current() - Math.sign(dx));
+      },
+      { passive: true },
+    );
+    let ctx,
+      nodes = [],
+      level = 0,
+      audition = false;
+    const labels = tones;
+    function mixName() {
+      return s.shuffle
+        ? t('Zufall aus ♥', 'Shuffle ♥')
+        : s.mix
+            .filter((x) => x[1] && x[0] !== 9)
+            .map((x) => labels()[x[0]])
+            .join(' + ') || tones()[9];
+    }
+    function silence() {
+      for (let n of nodes) {
+        if (n.audio) n.audio.pause();
+        else n.osc.stop();
+        n.g.disconnect();
+      }
+      nodes = [];
+      audition = false;
+    }
+    function gain(v) {
+      level = v;
+      for (let n of nodes)
+        if (!n.mod)
+          n.g.gain.setTargetAtTime(
+            ((v * s.volume) / 100) * n.weight,
+            ctx.currentTime,
+            0.045,
+          );
+    }
+    function startAudio(m, v) {
+      silence();
+      ctx ||= new AudioContext();
+      ctx.resume();
+      m.forEach(([i, k]) => {
+        if (!k || i === 9) return;
+        function out(src, weight, extra) {
+          let g = ctx.createGain();
+          g.gain.value = 0;
+          src.connect(g).connect(ctx.destination);
+          nodes.push({ g, weight: (weight * k) / 100, ...extra });
+        }
+        if (i === 16) {
+          for (let f of [660, 880]) {
+            let o = ctx.createOscillator(),
+              l = ctx.createOscillator(),
+              g = ctx.createGain(),
+              amp = ctx.createGain();
+            o.frequency.value = f;
+            l.frequency.value = 1.55;
+            g.gain.value = 0.5;
+            amp.gain.value = 0.48;
+            l.connect(amp).connect(g.gain);
+            o.connect(g);
+            l.start();
+            o.start();
+            out(g, 0.22, { osc: o });
+            nodes.push({ osc: l, g: amp, weight: 0, mod: true });
+          }
+        } else {
+          let audio = new Audio(sounds[i]);
+          audio.loop = true;
+          out(ctx.createMediaElementSource(audio), 0.75, { audio });
+          audio.play().catch(() => {
+            if (nodes.some((n) => n.audio === audio))
+              $('phase').textContent = t('Audio blockiert', 'Audio blocked');
+          });
+        }
+      });
+      gain(v);
+    }
+    function testMix() {
+      startAudio(s.mix, 1);
+      audition = true;
+    }
+    function changeMix(j, k, v) {
+      s.manual = true;
+      s.mix[j][k] = +v;
+      s.shuffle = false;
+      $('shuffle').checked = false;
+      render();
+      testMix();
+    }
+    function sound() {
+      sheet(
+        t('Klangmixer', 'Sound mixer'),
+        '<p>' +
+          t(
+            'Alle Klänge funktionieren mit jeder Szene, auch mit Pure Light.',
+            'All sounds work with every scene, including Pure Light.',
+          ) +
+          '</p>' +
+          '<button class="choice" onclick="s.manual=false;setScene(selected);sound()">' +
+          t('Passenden Szenenton verwenden', 'Use scene sound') +
+          '</button>' +
+          s.mix
+            .map(
+              ([i, v], j) =>
+                `<div class="mixrow"><select aria-label="Track ${j + 1}" onchange="changeMix(${j},0,this.value)">${labels()
+                  .map(
+                    (n, k) =>
+                      `<option value="${k}" ${k === i ? 'selected' : ''}>${n}</option>`,
+                  )
+                  .join(
+                    '',
+                  )}</select><input aria-label="Level ${j + 1}" type="range" value="${v}" oninput="this.nextElementSibling.textContent=this.value+'%';s.mix[${j}][1]=+this.value;if(audition)gain(1)" onchange="changeMix(${j},1,this.value)"><output>${v}%</output></div>`,
+            )
+            .join('') +
+          '<div class="grid"><button class="choice" onclick="testMix()">▷ ' +
+          t('Mix hören', 'Play mix') +
+          '</button><button class="choice" onclick="silence()">■ Stop</button></div>' +
+          range(t('Lautstärke', 'Volume'), 'volume', 0, 100, ' %') +
+          '<button class="choice" onclick="saveMix()">♡ ' +
+          t('Mix merken', 'Save mix') +
+          '</button>' +
+          library
+            .map(
+              (m, i) =>
+                `<button class="row" onclick="s.manual=true;s.mix=cloneData(library[${i}]);s.shuffle=false;testMix();render();sound()">♥ ${
+                  m
+                    .filter((x) => x[1])
+                    .map((x) => labels()[x[0]])
+                    .join(' + ') || tones()[9]
+                } ↗</button>`,
+            )
+            .join('') +
+          toggle(t('Mit dem Licht beginnen', 'Start with sunrise'), 'early') +
+          toggle(
+            t('Zufälliger Naturton', 'Random nature sound'),
+            'shuffle',
+          ).replace('type="checkbox"', 'id="shuffle" type="checkbox"') +
+          '<details><summary>' +
+          t('♥ Naturtöne auswählen', '♥ Choose nature sounds') +
+          '</summary><div class="grid">' +
+          tones()
+            .map((n, i) =>
+              i === 9
+                ? ''
+                : `<button class="choice ${s.pool.includes(i) ? 'on' : ''}" onclick="pool(${i},this)">${n}</button>`,
+            )
+            .join('') +
+          '</div></details><details><summary>' +
+          t('Tonquellen', 'Audio credits') +
+          '</summary><p>Wikimedia Commons · Morgenlicht · WAV</p><p>Sunrise Natur · MP3 · 29 s × 5</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Ocean_Waves_on_a_Tropical_Beach.ogg">Ocean Waves on a Tropical Beach.ogg</a> · Jarrod stanley (Beschreibung nennt J.D. Savanyu) · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg">Rain against the window.ogg</a> · cori · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Birds_forest.ogg">Birds forest.ogg</a> · nicht abgefragt, siehe Dateiseite · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg">Shallow small river with stony riverbed.ogg</a> · stephan · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Sanna_river_rapids.ogg">Sanna river rapids.ogg</a> · Jarrod stanley · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Nachtigall.ogg">Nachtigall.ogg</a> · Membeth · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Edible_frogs,_sounds._May._The_Village_of_Krzemienica,_%C5%81%C3%B3d%C5%BA_Voivodeship,_Poland.ogg">Edible frogs, sounds. May. The Village of Krzemienica, Łódź Voivodeship, Poland.ogg</a> · WrS.tm.pl · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg">Thunderstorm after hot summer day 17 minutes 01 of 04.ogg</a> · stephan · gemeinfrei</p><p>Wind · Sunrise Clock · Synthese</p></details>',
+      );
+      $('volume').addEventListener('input', () => gain(level));
+    }
+    function saveMix() {
+      if (!library.some((m) => JSON.stringify(m) === JSON.stringify(s.mix)))
+        library.push(cloneData(s.mix));
+      persist();
+      sound();
+    }
+    function pool(i, b) {
+      if (s.pool.includes(i) && s.pool.length === 1) return;
+      s.pool = s.pool.includes(i)
+        ? s.pool.filter((n) => n !== i)
+        : s.pool.concat(i);
+      b.classList.toggle('on');
+      startAudio([[i, 80]], 1);
+      persist();
+    }
+    const images = [0, 1, 2, 3, 4]
+        .map((n) => n + '.webp')
+        .map((url) => {
+          let i = new Image();
+          i.onload = () => {
+            render();
+            drawTiles();
+          };
+          i.src = url;
+          return i;
+        }),
+      photo = images[0];
+    let clouds, mist;
+    function vapor(fog) {
+      const e = document.createElement('canvas');
+      e.width = 800;
+      e.height = 128;
+      const c = e.getContext('2d'),
+        im = c.createImageData(800, 128);
+      let seed = fog ? 101 : 789,
+        rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      let tab = Float32Array.from({ length: 65536 }, rand);
+      function noise(x, y) {
+        let i = Math.floor(x),
+          j = Math.floor(y),
+          a = i + 256 * j,
+          u = x - i,
+          v = y - j;
+        u = u * u * (3 - 2 * u);
+        v = v * v * (3 - 2 * v);
+        return (
+          (tab[a & 65535] * (1 - u) + tab[(a + 1) & 65535] * u) * (1 - v) +
+          (tab[(a + 256) & 65535] * (1 - u) + tab[(a + 257) & 65535] * u) * v
+        );
+      }
+      for (let y = 0; y < 128; y++)
+        for (let x = 0; x < 800; x++) {
+          let v = 0;
+          for (let k = 1; k <= 64; k *= 2)
+            v += (noise((k * x) / 105, (k * y) / 44) - 0.5) / k ** 0.72;
+          const i = (y * 800 + x) * 4,
+            d = im.data;
+          d[i] = 255;
+          d[i + 1] = fog ? 227 : 179 + y * 0.35;
+          d[i + 2] = fog ? 210 : 167;
+          d[i + 3] =
+            255 *
+            Math.max(0, Math.min(1, (v + (fog ? 0.43 : -0.055)) * 1.6)) *
+            Math.sin((y * Math.PI) / 128) ** 2;
+        }
+      c.putImageData(im, 0, 0);
+      return e;
+    }
+    // Äste mit festen Ansatzpunkten. Wind nimmt zur Spitze hin zu.
+    function canopy(c, w, L, W, t, p) {
+      c.save();
+      c.translate(w / 2, L);
+      c.scale(W / 560, W / 560);
+      let seed = 812,
+        r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      for (let side of [-1, 1]) {
+        c.save();
+        c.scale(side, 1);
+        for (let j = 0; j < 4; j++) {
+          let base = -(108 + j * 93) + (side === 1 ? 38 : 0),
+            len = 145 + r() * 67;
+          let phase = j + side * 2,
+            wind =
+              Math.sin(t * 1.35 + phase) * 0.034 +
+              0.016 * Math.sin(t * 2.7 + j);
+          function limb(x, y, angle, l, d) {
+            c.save();
+            c.translate(x, y);
+            c.rotate(angle + wind * (4 - d));
+            c.strokeStyle = '#171d14';
+            c.lineWidth = 0.55 + d * d * 0.32;
+            c.beginPath();
+            c.moveTo(0, 0);
+            c.quadraticCurveTo(l * 0.48, -l * 0.055, l, 0);
+            c.stroke();
+            if (d > 0) {
+              limb(l, 0, 0.23 + r() * 0.36, l * 0.62, d - 1);
+              limb(l * 0.69, -l * 0.02, -0.26 - r() * 0.5, l * 0.58, d - 1);
+            } else
+              for (let k = 0; k < 8; k++) {
+                let a = k / 8,
+                  sign = k % 2 ? 1 : -1;
+                c.fillStyle = ['#192914', '#31431b', '#485321', '#26341c'][
+                  Math.floor(r() * 4)
+                ];
+                c.beginPath();
+                c.ellipse(
+                  a * l,
+                  sign * 3,
+                  4 + r() * 4,
+                  1.7 + r() * 1.7,
+                  sign * 0.67 + Math.sin(t * 3 + phase + a) * 0.18,
+                  0,
+                  7,
+                );
+                c.fill();
+              }
+            c.restore();
+          }
+          limb(-295, base, -0.32 + r() * 0.52, len * 0.46, 3);
+        }
+        c.restore();
+      }
+      c.restore();
+    }
+    function landscape(el, p, id) {
+      const w = el.clientWidth,
+        h = el.clientHeight,
+        full = el.id !== 'sky',
+        ctx = el.getContext('2d'),
+        c = ctx;
+      if (!w || !h) return;
+      if (el.width !== 2 * w || el.height !== 2 * h) {
+        el.width = 2 * w;
+        el.height = 2 * h;
+      }
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      const clamp = (x) => Math.max(0, Math.min(1, x)),
+        smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x));
+      let seed = 505,
+        rand = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      function fill(f, a = 1) {
+        c.globalAlpha = a;
+        c.fillStyle = f;
+        c.fillRect(0, 0, w, h);
+        c.globalAlpha = 1;
+      }
+      function halo(x, y, r, color, a) {
+        let g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, '#ff994400');
+        fill(g, a);
+      }
+      function fade(y, z, color, other) {
+        let g = c.createLinearGradient(0, y, 0, z);
+        g.addColorStop(0, color);
+        g.addColorStop(1, other);
+        fill(g);
+      }
+      if (id === 5) {
+        const stops = [
+          [3, 1, 6],
+          [66, 3, 7],
+          [155, 19, 3],
+          [236, 72, 8],
+          [255, 148, 42],
+          [255, 211, 134],
+          [255, 248, 225],
+        ];
+        function color(u) {
+          let v = clamp(u) * 6,
+            k = Math.min(5, Math.floor(v));
+          return (
+            'rgb(' +
+            stops[k].map((n, j) =>
+              Math.round(n + (stops[k + 1][j] - n) * (v - k)),
+            ) +
+            ')'
+          );
+        }
+        let g = c.createRadialGradient(
+          w / 2,
+          h * 0.67,
+          0,
+          w / 2,
+          h * 0.67,
+          h * 0.91,
+        );
+        for (let i = 0; i <= 24; i++)
+          g.addColorStop(
+            i / 24,
+            color(p + Math.sin(p * Math.PI) * (0.31 - (0.64 * i) / 24)),
+          );
+        fill(g);
+      } else {
+        let pic = images[id];
+        if (!pic.naturalWidth) return;
+        const W = full ? Math.max(w, h * 0.667) : w,
+          H = 1.5 * W,
+          base = [0, 0.645, 0.681, 0.59, 0.58][id],
+          L = full
+            ? Math.min(h * 0.68, H * base)
+            : Math.max(h * 0.703, Math.min(h * 0.77, 177 + w * 0.125)),
+          top = L - base * H,
+          left = (w - W) * 0.5;
+        const x = w * 0.5,
+          y = L + W * (0.046 - p * (full ? 0.174 : 0.142)),
+          rise = smooth((p - 0.21) / 0.4);
+        fill('#091635');
+        if (id === 2) {
+          const time = matchMedia('(prefers-reduced-motion: reduce)').matches
+            ? 0
+            : motion * 12;
+          // Jede Baumseite schwingt um den Stammfuß. Der Waldboden bleibt fest.
+          for (let side of [-1, 1]) {
+            c.save();
+            c.beginPath();
+            c.rect(side < 0 ? 0 : w / 2, 0, w / 2, h);
+            c.clip();
+            const anchor = L + 0.14 * W,
+              lean =
+                0.009 * Math.sin(time * 1.3 + side) +
+                0.003 * Math.sin(time * 2.5);
+            c.translate(0, anchor);
+            c.transform(1, 0, lean, 1, 0, 0);
+            c.drawImage(pic, left - 3, top - anchor, W + 6, H);
+            c.restore();
+          }
+          canopy(c, w, L, W, time, p);
+        } else c.drawImage(pic, left, top, W, H);
+        if (top > 0) fade(0, top + 3, '#05112a', '#06173700');
+        fill('#02081b', 0.975 * (1 - p) ** 1.37);
+        if (id !== 2) {
+          clouds ||= vapor(false);
+          c.globalAlpha = 0.4 * p;
+          c.drawImage(
+            clouds,
+            w * (-0.38 + 0.27 * drift),
+            L - 0.375 * w,
+            w * 1.52,
+            w * 0.132,
+          );
+          c.globalAlpha = 1;
+        }
+        if (s.sun) {
+          halo(x, y, w * 0.55, '#ff932d', 0.5 * rise);
+          halo(x, y, w * 0.21, '#ffde65', 0.86 * rise);
+          c.save();
+          c.beginPath();
+          c.rect(0, 0, w, L);
+          c.clip();
+          c.fillStyle = '#fffee6';
+          c.globalAlpha = rise;
+          c.beginPath();
+          c.arc(x, y, w * 0.031, 0, 7);
+          c.fill();
+          c.restore();
+        }
+        if (id === 1) {
+          for (let k = 0; k < 3; k++) {
+            let u = (motion * 2 + k / 3) % 1;
+            c.beginPath();
+            for (let j = 0; j <= w; j += 2)
+              c.lineTo(
+                j,
+                L +
+                  w *
+                    (0.055 + 0.19 * u + 0.017 * Math.sin((j / w) * 5 + u * 3)) +
+                  0.9 * Math.sin(j * 0.24 + k),
+              );
+            c.strokeStyle =
+              'rgba(255,244,215,' + p * 0.32 * Math.sin(Math.PI * u) + ')';
+            c.lineWidth = 0.6 + 1.6 * u;
+            c.stroke();
+          }
+
+          for (let j = 0; j < 620; j++) {
+            let v = rand(),
+              u = rand(),
+              q = Math.sin(35 * motion + v * 80 + rand() * 3);
+            c.fillStyle =
+              'rgba(255,230,167,' + p * (0.42 + 0.4 * q) * rand() + ')';
+            c.fillRect(
+              x + (u - 0.5) * w * (0.023 + v * 0.25),
+              L + v * w * 0.22 + q,
+              rand() * w * 0.021 + 1,
+              0.75,
+            );
+          }
+          for (let j = 0; j < 5; j++) {
+            c.beginPath();
+            for (let i = 0; i <= w; i += 2)
+              c.lineTo(
+                i,
+                L +
+                  w * (0.022 + j * j * 0.008) +
+                  Math.sin(i * 0.036 + 5 * j + motion * 17) * (1 + j * 0.29) +
+                  Math.sin(i * 0.09 + motion * 13),
+              );
+            c.strokeStyle = 'rgba(255,245,219,' + p * 0.23 + ')';
+            c.lineWidth = 0.85;
+            c.stroke();
+          }
+        }
+        if (id === 2) {
+          c.save();
+          c.globalCompositeOperation = 'screen';
+          for (let j = 0; j < 20; j++) {
+            let a = rand() * w,
+              b = x + (a - x) * 0.09;
+            let g = c.createLinearGradient(x, y, a, h);
+            g.addColorStop(0, '#ffbf6a');
+            g.addColorStop(1, '#ffd39200');
+            c.fillStyle = g;
+            c.globalAlpha = rise * 0.115;
+            c.beginPath();
+            c.moveTo(b, y);
+            c.lineTo(a, h);
+            c.lineTo(a + w * 0.05, h);
+            c.fill();
+          }
+          c.restore();
+          for (let j = 0; j < 112; j++) {
+            let xx = rand() * w + Math.sin(motion * 7 + j) * 8,
+              yy = L + (rand() - 0.36) * w - p * 23;
+            c.fillStyle =
+              'rgba(255,235,148,' +
+              rise * (0.42 + 0.39 * Math.sin(motion * 12 + j)) +
+              ')';
+            c.beginPath();
+            c.arc(xx, yy, rand() * 1.45, 0, 7);
+            c.fill();
+          }
+        }
+        if (id >= 2) {
+          mist ||= vapor(true);
+          for (let j = 0; j < 3; j++) {
+            c.globalAlpha = (id === 4 ? 0.57 : 0.28) * Math.sin(p * 2.7);
+            c.drawImage(
+              mist,
+              w * (-0.47 + drift * (0.19 + j * 0.12)),
+              L + w * (0.02 + j * 0.092),
+              1.6 * w,
+              w * (id === 4 ? 0.31 : 0.136),
+            );
+          }
+          c.globalAlpha = 1;
+        }
+        if (id === 3) {
+          for (let j = 0; j < 90; j++) {
+            const a = rand() * w,
+              b = h - rand() * h * 0.04,
+              l = h * (0.04 + rand() * 0.094),
+              wind = l * 0.15 * Math.sin(13 * motion + (5 * a) / w);
+            c.strokeStyle = 'rgba(255,203,105,' + p * 0.62 + ')';
+            c.lineWidth = 0.85;
+            c.beginPath();
+            c.moveTo(a, b);
+            c.quadraticCurveTo(a, b - l * 0.6, a + wind, b - l);
+            c.stroke();
+          }
+        }
+        fill('#ffead0', 0.26 * smooth((p - 0.78) / 0.22));
+      }
+      if (!full) {
+        fade(0, h * 0.68, '#071229ba', '#12172c00');
+        fade(0.5 * h, h * 0.96, '#10182400', '#101824');
+      }
+    }
+    let motion = 0,
+      drift = 0;
+    function paint(el, p, i = el.id === 'scene' ? playing : current()) {
+      motion =
+        el.id === 'scene' &&
+        !matchMedia('(prefers-reduced-motion: reduce)').matches
+          ? performance.now() / 12000
+          : 0.5;
+      drift = 0.5 + 0.48 * Math.sin(motion * 1.25);
+      if (i === 0) {
+        alpine(el, p);
+        if (el.id !== 'sky' && p > 0.82) {
+          const c = el.getContext('2d');
+          c.fillStyle =
+            'rgba(255,235,198,' + 0.24 * ((p - 0.82) / 0.18) ** 2 + ')';
+          c.fillRect(0, 0, el.clientWidth, el.clientHeight);
+        }
+      } else landscape(el, p, i);
+    }
+
+    function alpine(el, p) {
+      if (!photo.naturalWidth) return;
+      const w = el.clientWidth,
+        h = el.clientHeight,
+        c = el.getContext('2d'),
+        full = el.id !== 'sky';
+      if (!w || !h) return;
+      if (el.width !== 2 * w || el.height !== 2 * h) {
+        el.width = 2 * w;
+        el.height = 2 * h;
+      }
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      const W = full ? Math.max(w, h * 0.633) : w,
+        L = full
+          ? h * 0.718
+          : Math.max(h * 0.835, Math.min(h * 0.89, 186 + w * 0.201)),
+        top = L - (W * 1180) / 1024,
+        left = (w - W) * 0.5;
+      const X = left + W * (0.498 + 0.016 * p),
+        Y = L - W * (0.108 + (full ? 0.18 : 0.143) * p),
+        R = W * 0.026;
+      const clamp = (x) => Math.min(1, Math.max(0, x)),
+        smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x)),
+        rise = smooth((p - 0.24) / 0.76);
+      let seed = 903,
+        r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+      function wash(color, a = 1) {
+        c.globalAlpha = a;
+        c.fillStyle = color;
+        c.fillRect(0, 0, w, h);
+        c.globalAlpha = 1;
+      }
+      function fade(y, z, stops) {
+        let g = c.createLinearGradient(0, y, 0, z);
+        for (let [n, color] of stops) g.addColorStop(n, color);
+        wash(g);
+      }
+      function glow(x, y, r, color, a) {
+        let g = c.createRadialGradient(x, y, 0, x, y, r);
+        g.addColorStop(0, color);
+        g.addColorStop(1, '#ff934400');
+        wash(g, a);
+      }
+      wash('#101824');
+      c.drawImage(photo, left, top, W, W * 1.5);
+      if (top > 0)
+        fade(0, top + 1, [
+          [0, '#0e1937'],
+          [0.999, '#22306a'],
+          [1, '#22306a00'],
+        ]);
+      wash('#040c26', 0.94 * (1 - p) ** 1.4);
+      fade(0, L, [
+        [0, '#08132acc'],
+        [0.42, '#0e193895'],
+        [0.76, '#150c2100'],
+        [1, '#10182400'],
+      ]);
+      if (!full)
+        fade(0.24 * h, 0.625 * h, [
+          [0, '#11193500'],
+          [0.62, '#191a3588'],
+          [1, '#30142100'],
+        ]);
+      for (let j = 0; j < 175; j++) {
+        let x = w * r(),
+          y = r() * (L - 0.47 * W);
+        c.fillStyle = 'rgba(255,244,227,' + (1 - p) * r() * 0.87 + ')';
+        c.beginPath();
+        c.arc(x, y, 0.21 + r() ** 4 * 0.85, 0, 7);
+        c.fill();
+      }
+      clouds ||= vapor(false);
+      mist ||= vapor(true);
+      c.globalAlpha = 0.12 + 0.48 * p;
+      c.drawImage(
+        clouds,
+        w * (-0.4 + 0.22 * p),
+        L - W * 0.554,
+        w * 1.58,
+        W * 0.112,
+      );
+      c.globalAlpha = 0.12 + 0.37 * p;
+      c.drawImage(
+        clouds,
+        w * (-0.08 - 0.12 * p),
+        L - W * 0.45,
+        w * 1.2,
+        W * 0.072,
+      );
+      c.globalAlpha = 1;
+      glow(X, Y, W * 0.36, '#ff933b', 0.46 * p);
+      if (s.sun) {
+        const a = smooth((p - 0.23) / 0.33);
+        c.save();
+        c.globalCompositeOperation = 'screen';
+        for (let j = 0; j < 21; j++) {
+          let angle = -Math.PI * 0.95 + Math.PI * 0.9 * r(),
+            spread = 0.01 + r() * 0.08,
+            len = W * (0.16 + 0.42 * r());
+          let dx = Math.cos(angle) * len,
+            dy = Math.sin(angle) * len;
+          let g = c.createLinearGradient(X, Y, X + dx, Y + dy);
+          g.addColorStop(0, '#ffc980');
+          g.addColorStop(1, '#ffcd8800');
+          c.fillStyle = g;
+          c.globalAlpha = a * (0.035 + r() * 0.16);
+          c.beginPath();
+          c.moveTo(X, Y);
+          c.lineTo(X + dx - dy * spread, Y + dy + dx * spread);
+          c.lineTo(X + dx + dy * spread, Y + dy - dx * spread);
+          c.fill();
+        }
+        c.restore();
+        glow(X, Y, W * 0.185, '#ffdb68', 0.72 * a);
+        glow(X, Y, W * 0.085, '#fff9a3', 0.93 * a);
+        c.save();
+        c.translate(left, L);
+        c.scale(W / 1024, W / 1024);
+        c.beginPath();
+        c.moveTo(399, -700);
+        c.lineTo(399, -214);
+        for (let [x, y] of [
+          [432, 985],
+          [462, 995],
+          [475, 989],
+          [497, 1001],
+          [519, 1008],
+          [540, 996],
+          [576, 979],
+          [605, 969],
+          [640, 951],
+        ])
+          c.lineTo(x, y - 1180);
+        c.lineTo(640, -700);
+        c.closePath();
+        c.clip();
+        c.setTransform(2, 0, 0, 2, 0, 0);
+        c.globalAlpha = a;
+        c.fillStyle = '#fffee2';
+        c.beginPath();
+        c.arc(X, Y, R, 0, Math.PI * 2);
+        c.fill();
+        c.restore();
+        c.save();
+        c.translate(X, L + W * 0.13);
+        c.scale(0.16, 1);
+        glow(0, 0, W * 0.17, '#ffb44c', 0.66 * a);
+        c.restore();
+        for (let i = 0; i < 405; i++) {
+          let u = r(),
+            y = L + W * (0.007 + u * 0.318),
+            q = 0.4 + 0.6 * Math.sin(motion * 35 + r() * 7);
+          c.fillStyle = 'rgba(255,236,163,' + a * (0.36 + 0.5 * q) * r() + ')';
+          c.fillRect(
+            X + (r() - 0.5) * W * (0.012 + u * 0.14) - W * 0.009 + 2 * q,
+            y,
+            W * (0.003 + r() * 0.025),
+            0.36 + r() * 0.77,
+          );
+        }
+      }
+      c.globalAlpha = 0.19 + 0.42 * Math.sin(p * 2.7);
+      c.drawImage(
+        mist,
+        w * (-0.34 + 0.23 * drift),
+        L - W * 0.09,
+        w * 1.38,
+        W * 0.118,
+      );
+      c.globalAlpha = 0.16 + 0.25 * p;
+      c.drawImage(
+        mist,
+        w * (-0.02 - 0.14 * p),
+        L - W * 0.04,
+        w * 1.4,
+        W * 0.086,
+      );
+      c.globalAlpha = 1;
+      c.globalCompositeOperation = 'screen';
+      wash('#ffb961', 0.115 * rise ** 3);
+      c.globalCompositeOperation = 'source-over';
+      wash('#010519', 0.39 * (1 - p) ** 2);
+      fade(L - 4, h, [
+        [0, '#10182400'],
+        [0.45, '#10182460'],
+        [0.83, '#101824ef'],
+        [1, '#101824'],
+      ]);
+    }
+    function sheet(title, body, save = 'panelEl.close()') {
+      panelEl.innerHTML =
+        '<h2>' +
+        title +
+        '<button class="circle" onclick="panelEl.close()">×</button></h2>' +
+        body +
+        '<button class="cta" onclick="' +
+        save +
+        '">' +
+        t('Fertig', 'Done') +
+        '</button>';
+      if (!panelEl.open) panelEl.showModal();
+      panelEl.scrollTop = 0;
+    }
+    panelEl.onclose = () => {
+      if (!demoEl.open && !panelEl.open) silence();
+      render();
+    };
+    function edit(j) {
+      let all = j === undefined;
+      if (all) j = next().i;
+      sheet(
+        all ? t('Weckzeit ändern', 'Change alarm time') : week()[j],
+        '<p>' +
+          (all
+            ? t(
+                'Gilt für alle ausgewählten Tage.',
+                'Applies to all selected days.',
+              )
+            : t(
+                'Eigene Weckzeit für diesen Tag.',
+                'Set a time for this day.',
+              )) +
+          '</p><input type="time" id="inputTime" value="' +
+          times[j] +
+          '">' +
+          (all
+            ? ''
+            : '<label class="row">' +
+              t('An diesem Tag wecken', 'Enable this day') +
+              '<input id="check" type="checkbox" ' +
+              (days[j] ? 'checked' : '') +
+              '></label>'),
+        'saveTime(' + j + ',' + all + ')',
+      );
+    }
+    function saveTime(j, all) {
+      let v = $('inputTime').value;
+      if (!v) return;
+      if (all) {
+        if (!days.some(Boolean)) days[j] = 1;
+        days.forEach((x, k) => {
+          if (x) times[k] = v;
+        });
+      } else {
+        days[j] = +$('check').checked;
+        times[j] = v;
+      }
+      $('enabled').checked = days.some(Boolean);
+      render();
+      panelEl.close();
+    }
+    function toggle(label, k) {
+      return (
+        '<label class="row">' +
+        label +
+        '<input type="checkbox" ' +
+        (s[k] ? 'checked' : '') +
+        ' onchange="s.' +
+        k +
+        '=this.checked;render()"></label>'
+      );
+    }
+    function range(label, k, min, max, unit) {
+      return (
+        '<label class="row" for="' +
+        k +
+        '">' +
+        label +
+        '<output>' +
+        s[k] +
+        unit +
+        '</output></label><input id="' +
+        k +
+        '" type="range" min="' +
+        min +
+        '" max="' +
+        max +
+        '" step="5" value="' +
+        s[k] +
+        '" oninput="s.' +
+        k +
+        '=+this.value;this.previousElementSibling.lastElementChild.textContent=this.value+this.dataset.unit;render()" data-unit="' +
+        unit +
+        '">'
+      );
+    }
+    function light() {
+      sheet(
+        t('Sonnenaufgang', 'Sunrise'),
+        toggle(t('Licht aktivieren', 'Enable light'), 'light') +
+          range(t('Dauer', 'Duration'), 'duration', 10, 30, ' min') +
+          range(t('Helligkeit', 'Brightness'), 'brightness', 10, 100, ' %') +
+          toggle(t('Sonne anzeigen', 'Show sun'), 'sun') +
+          '<button class="choice" onclick="preview()">' +
+          t('Vorschau starten', 'Preview') +
+          '</button>',
+      );
+    }
+    function settings() {
+      sheet(
+        t('Morgenroutine', 'Morning routine'),
+        '<p>' +
+          names()[active] +
+          t(
+            ' · Nur das gewählte Profil ist aktiv. Änderungen werden lokal gespeichert.',
+            ' · Only the selected profile is active. Changes are saved locally.',
+          ) +
+          '</p><button class="choice" onclick="randomDay=true;s.shuffle=true;render();scenePanel()">' +
+          t(
+            'Heute Morgen in … · Ort & Ton auslosen',
+            'This morning in … · Shuffle both',
+          ) +
+          '</button>' +
+          range(
+            t('Zusatzalarm nach', 'Backup after'),
+            'backup',
+            0,
+            15,
+            ' min',
+          ) +
+          '<p>' +
+          t(
+            '0 = aus. Im Test zählt 1 Minute als 1 Sekunde. Der Zusatzton ist auch bei Stille hörbar.',
+            '0 = off. In previews 1 minute takes 1 second. Backup sounds even on silent.',
+          ) +
+          '</p>' +
+          range(
+            t('Sanft ausklingen', 'Fade after waking'),
+            'linger',
+            0,
+            15,
+            ' min',
+          ) +
+          toggle(t('Uhr in der Nachtansicht', 'Night clock'), 'night') +
+          '<label class="row">' +
+          t('Sprache', 'Language') +
+          '<select onchange="host.language(this.selectedIndex)"><option>Deutsch</option><option ' +
+          (s.en ? 'selected' : '') +
+          '>English</option></select></label><button class="choice" onclick="host.classic()">' +
+          t(
+            'Weitere Einstellungen · Eigener Ton',
+            'More settings · Custom audio',
+          ) +
+          '</button><button class="choice" onclick="host.diagnostics()">' +
+          t('Gerät prüfen', 'Device check') +
+          '</button>' +
+          (init.native
+            ? '<button class="choice" onclick="host.update()">' +
+              t('Nach Updates suchen', 'Check for updates') +
+              '</button>'
+            : '<p>' +
+              t(
+                'Im Browser muss die Seite offen und das Gerät entsperrt bleiben.',
+                'Keep the browser open and the device unlocked.',
+              ) +
+              '</p>'),
+      );
+    }
+    function sleep() {
+      sheet(
+        t('Einschlafen', 'Sleep'),
+        '<p>' +
+          titles()[selected] +
+          ' · ' +
+          t(
+            'Dein Mix klingt mit dem Abendlicht aus. Zum Aufhellen am Ende tippen.',
+            'Your mix fades with the light. Tap to leave the dark screen.',
+          ) +
+          '</p>' +
+          range(t('Sonnenuntergang', 'Sunset'), 'bed', 5, 60, ' min') +
+          '<button class="choice" onclick="preview(1)">' +
+          t('12 Sekunden testen', '12-second preview') +
+          '</button><button class="choice" onclick="preview(1,true)">' +
+          t('Jetzt einschlafen', 'Start sunset') +
+          '</button>',
+      );
+    }
+    let frame,
+      hold,
+      lock,
+      seq = 0;
+    function stop() {
+      seq++;
+      silence();
+      clearTimeout(hold);
+      cancelAnimationFrame(frame);
+      lock?.release();
+      lock = null;
+      demoEl.className = '';
+      demoEl.onclick = null;
+    }
+    demoEl.onclose = () => {
+      if (!demoEl.open) stop();
+    };
+    function stars(c, z) {
+      let g = c.getContext('2d');
+      g.save();
+      g.fillStyle = '#020619';
+      g.globalAlpha = z * 0.65;
+      g.fillRect(0, 0, c.width, c.height);
+      g.fillStyle = '#fff5dd';
+      for (let j = 1; j <= 130; j++) {
+        g.globalAlpha = z * (0.38 + (0.55 * (j % 7)) / 6);
+        g.beginPath();
+        g.arc(
+          ((j * 0.618) % 1) * c.clientWidth,
+          (Math.sin(j * 31) * 0.5 + 0.5) * c.clientHeight * 0.49,
+          0.4 + (j % 5) * 0.21,
+          0,
+          7,
+        );
+        g.fill();
+      }
+      g.restore();
+    }
+    function preview(mode = 0, real = false) {
+      stop();
+      let session = seq;
+      panelEl.close();
+      demoEl.showModal();
+      navigator.wakeLock
+        ?.request('screen')
+        .then((l) => {
+          if (session === seq) lock = l;
+          else l.release();
+        })
+        .catch(() => {});
+      let c = $('scene'),
+        f = $('foot'),
+        ph = $('phase'),
+        sim = $('sim'),
+        target = next().d,
+        wait =
+          real && !mode
+            ? Math.max(
+                0,
+                +target - Date.now() - (s.light ? s.duration : 0) * 60000,
+              )
+            : 0;
+      playing = mode
+        ? selected
+        : randomDay && !real
+          ? sample(fav.length ? fav : [0, 1, 2, 3, 4])
+          : current();
+      let tracks =
+        s.shuffle && !mode
+          ? [[real ? pick(s.pool, 2) : sample(s.pool), 85]]
+          : !s.manual && randomDay
+            ? [[sceneTone(playing), 80]]
+            : s.mix;
+      let duration = real
+        ? mode
+          ? s.bed * 60000
+          : Math.max(1, +target - Date.now() - wait)
+        : 12000;
+      let start = Date.now() + wait,
+        stage = mode === 2 ? 'night' : 'rise',
+        last = -1e4,
+        unit = real ? 60000 : 1000,
+        backup = false;
+      c.hidden = mode === 2;
+      sim.style.color = mode === 2 ? '#96533e' : 'white';
+      sim.textContent = '';
+      ph.textContent = '';
+      let endButton =
+        '<button class="choice" onclick="demoEl.close()">' +
+        t('Beenden', 'Exit') +
+        '</button>';
+      f.innerHTML =
+        mode === 2
+          ? endButton
+          : '<progress max="1" value="0"></progress><p></p>' + endButton;
+      if (mode !== 2) startAudio(tracks, mode ? 1 : 0);
+      function ring() {
+        stage = 'ring';
+        start = Date.now();
+        gain(1);
+        ph.textContent = t('Guten Morgen', 'Good morning');
+        backup = false;
+        f.innerHTML =
+          '<button class="choice" id="snooze">' +
+          t('Schlummern', 'Snooze') +
+          ' · ' +
+          (real ? '5 min' : '5 s') +
+          '</button><button class="cta" id="hold">' +
+          t('Aufstehen · Gedrückt halten', 'Hold to wake up') +
+          '</button>';
+        $('snooze').onclick = () => {
+          clearTimeout(hold);
+          start = Date.now();
+          stage = 'pause';
+          gain(0);
+          ph.textContent = t('Schlummern', 'Snoozing');
+          f.innerHTML = endButton;
+        };
+        let b = $('hold');
+        function wake() {
+          if (stage !== 'ring') return;
+          if (!s.linger) {
+            demoEl.close();
+            return;
+          }
+          stage = 'fade';
+          start = Date.now();
+          if (backup) startAudio(tracks, 0.55);
+          ph.textContent =
+            t('Dein Morgen · ', 'Your morning · ') + titles()[playing];
+          f.innerHTML = '<p></p>' + endButton;
+        }
+        b.onpointerdown = (e) => {
+          b.setPointerCapture(e.pointerId);
+          hold = setTimeout(wake, 850);
+        };
+        b.onpointerup =
+          b.onpointercancel =
+          b.onlostpointercapture =
+            () => clearTimeout(hold);
+        b.onclick = (e) => {
+          if (!e.detail) wake();
+        };
+      }
+      function draw(ms) {
+        if (!demoEl.open || seq !== session) return;
+        frame = requestAnimationFrame(draw);
+        let dt = Date.now() - start;
+        if (ms - last < (stage === 'night' || dt < 0 ? 500 : real ? 85 : 42))
+          return;
+        last = ms;
+        if (stage === 'night') {
+          sim.textContent = s.night ? fmt(new Date()) : '';
+          return;
+        }
+        if (dt < 0) {
+          c.hidden = true;
+          sim.textContent = fmt(new Date());
+          ph.textContent = t(
+            'Nacht · Browser offen lassen',
+            'Night · Keep browser open',
+          );
+          f.querySelector('p').textContent =
+            t('Weckzeit ', 'Wake time ') + fmt(target);
+          return;
+        }
+        c.hidden = false;
+        let v = Math.min(1, dt / duration),
+          p = 1;
+        sim.textContent = fmt(real || mode ? new Date() : target);
+        if (stage === 'rise') {
+          p = mode ? 1 - v : v;
+          gain(mode ? p * p : s.early && s.light ? p * p : 0);
+          ph.textContent = mode
+            ? t('Abendruhe', 'Sunset')
+            : (randomDay ? t('Heute Morgen in … ', 'This morning in … ') : '') +
+              titles()[playing];
+          if (!real && !mode)
+            sim.textContent = fmt(
+              new Date(+target - (1 - v) * (s.light ? s.duration : 0) * 60000),
+            );
+          f.firstChild.value = v;
+          f.querySelector('p').textContent =
+            (real ? '' : t('Test · ', 'Preview · ')) +
+            Math.ceil((duration - dt) / 1000)
+              .toString()
+              .replace(/^-.*/, '0') +
+            ' s';
+          if (v === 1) {
+            if (mode) {
+              silence();
+              demoEl.className = 'dark';
+              demoEl.onclick = () => demoEl.close();
+              cancelAnimationFrame(frame);
+              return;
+            }
+            ring();
+          }
+        } else if (stage === 'pause') {
+          p = 0.15;
+          sim.textContent =
+            Math.max(0, Math.ceil((5 * unit - dt) / 1000)) + ' s';
+          if (dt >= 5 * unit) {
+            startAudio(tracks, 1);
+            ring();
+          }
+        } else if (
+          stage === 'ring' &&
+          s.backup &&
+          dt >= s.backup * unit &&
+          !backup
+        ) {
+          backup = true;
+          startAudio([[16, 100]], 1);
+          nodes.forEach((n) => {
+            if (!n.mod) n.g.gain.setTargetAtTime(0.32, ctx.currentTime, 0.5);
+          });
+          ph.textContent = t('Zusatzalarm', 'Backup tone');
+        } else if (stage === 'fade') {
+          let left = 1 - dt / (unit * s.linger);
+          if (left <= 0) {
+            demoEl.close();
+            return;
+          }
+          gain(left * (backup ? 0.55 : 1));
+          f.querySelector('p').textContent =
+            t('Ausklang · ', 'Fade · ') +
+            Math.ceil((left * s.linger * unit) / 1000) +
+            ' s';
+        }
+        demoEl.classList.toggle(
+          'light',
+          playing === 5 && p > 0.62 && s.brightness > 50,
+        );
+        paint(c, p);
+        if (mode && p < 0.52) stars(c, Math.min(1, (0.52 - p) * 3));
+        c.style.filter =
+          'brightness(' + (mode || s.light ? s.brightness / 100 : 0) + ')';
+      }
+      frame = requestAnimationFrame(draw);
+    }
+    function live() {
+      if (host.state().resume) {
+        host.resume();
+        return;
+      }
+      silence();
+      host.arm(
+        JSON.parse(
+          JSON.stringify({ s, days, times, selected, randomDay, fav, active }),
+        ),
+      );
+    }
+    window.SunriseUI = {
+      render,
+      interrupt() {
+        if (demoEl.open) demoEl.close();
+        if (panelEl.open) panelEl.close();
+        stop();
+      },
+      draw(canvas, p, scene, sun) {
+        const old = s.sun;
+        s.sun = sun;
+        try {
+          paint(canvas, p, scene);
+        } finally {
+          s.sun = old;
+        }
+      },
+      fade(mix, minutes, volume) {
+        if (!minutes || !mix.length) return;
+        const token = ++seq;
+        startAudio(mix, 0);
+        const start = Date.now(),
+          end = minutes * 60000;
+        const msg = document.createElement('button');
+        msg.className = 'choice';
+        msg.textContent = t('Ausklang beenden', 'Stop fade');
+        msg.onclick = () => {
+          silence();
+          msg.remove();
+        };
+        $('profiles').before(msg);
+        const initial = nodes[0];
+        function tick() {
+          if (seq !== token || !initial || nodes[0] !== initial) {
+            msg.remove();
+            return;
+          }
+          const part = (Date.now() - start) / end;
+          if (part >= 1) {
+            msg.click();
+            return;
+          }
+          gain((0.65 * (1 - part) * volume) / Math.max(1, s.volume));
+          setTimeout(tick, 400);
+        }
+        tick();
+      },
+    };
+    window.addEventListener('pagehide', () => {
+      demoEl.close();
+      stop();
+    });
+    render();
+    window.onresize = render;
+    setInterval(render, 30000);
+  </script>
+</html>

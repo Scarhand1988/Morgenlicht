@@ -34,6 +34,7 @@ jobs:
              morgenlicht-sw.js morgenlicht.webmanifest morgenlicht-icon.svg \
              morgenlicht-180.png morgenlicht-192.png morgenlicht-512.png "$WWW/"
           cp sounds/*.wav sounds/QUELLEN.md "$WWW/sounds/"
+          cp -R sunrise "$WWW/"
           ls -R "$WWW"
 
       - uses: actions/setup-java@v4

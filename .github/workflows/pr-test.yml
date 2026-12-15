@@ -1,0 +1,27 @@
+name: Android und Web prüfen
+on: pull_request
+permissions:
+  contents: read
+jobs:
+  pruefen:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm test
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.14.3"
+      - name: Debug-Bau ohne Veröffentlichung
+        run: |
+          WWW=android/app/src/main/assets/www
+          mkdir -p "$WWW"
+          cp -R sunrise sounds Morgenlicht.html morgenlicht* "$WWW/"
+          gradle -p android assembleDebug --no-daemon
+          unzip -t android/app/build/outputs/apk/debug/app-debug.apk 'assets/www/sunrise/*'

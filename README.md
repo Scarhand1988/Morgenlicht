@@ -52,3 +52,29 @@ The APK is signed only with a secret key stored in the repository secrets `KEYST
 Without the key file and password no further updates can be published. / Ohne Schlüsseldatei und Passwort lassen sich keine Updates mehr veröffentlichen.
 
 Apps installed before the switch (signed with the former public key) must be uninstalled once; the settings are lost. / Vor dem Wechsel installierte Apps (alter, öffentlicher Schlüssel) müssen einmal deinstalliert werden; die Einstellungen gehen dabei verloren.
+
+## Sunrise Clock – Szenen und Profile
+
+Die Startseite verwendet die neue Szenenauswahl mit drei lokal gespeicherten Profilen.
+Änderungen sind Entwürfe. Erst „Wecker stellen“ oder „Wecker aktualisieren“ und die
+Bestätigung ersetzen einen aktiven Alarm. Der Schalter zeigt den Android-Systemalarm.
+Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
+
+Alle sechs Szenen sind offline enthalten. Pure Light beginnt ohne Szenenton.
+Ein eigener Mix, Vibration oder ein ausdrücklich eingestellter Zusatzalarm können
+auch bei Pure Light aktiv sein. Die klassische Ansicht unter „Weitere Einstellungen“
+enthält eigene Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung.
+Beim Stellen in der klassischen Ansicht gilt deren einzelner Weckton.
+Der sanfte Ausklang nach „Aufstehen“ läuft in der geöffneten Oberfläche über die Medienlautstärke.
+
+### Medien
+- Die fünf Alpen-, Strand-, Wald-, Toskana- und Wolkenbilder wurden für Sunrise Clock generiert.
+- Die Dateien sunrise/10.mp3 bis 14.mp3 sind 29-sekündige Schleifen ohne Musik mit
+  synthetischer Naturkulisse oder Waldaufnahme. Vogellaute und Wald stammen aus
+  sounds/wald.wav (Birds forest, siehe sounds/QUELLEN.md). Wind und Zusatzsignal sind synthetisch.
+- Der Release-Workflow bleibt manuell. Er kopiert den Ordner sunrise in die signierte APK.
+
+### Prüfung nach einem Update
+Vor dem ersten Nachteinsatz den alten Alarmstatus, die Vollbildberechtigung, den
+Systemalarm bei gesperrtem Display, einen Neustart vor dem Entsperren, Schlummern
+und den Folgetermin auf einem echten Gerät prüfen. Details stehen in Gerätetest.md.

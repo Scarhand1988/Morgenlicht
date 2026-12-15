@@ -3,6 +3,10 @@
   'use strict';
   var KEY = 'morgenlicht-lang';
   var EN = {
+ "Zurück zu Sunrise Clock": "Back to Sunrise Clock",
+ "Kein Weckton ausgewählt.": "No alarm sound selected.",
+ "Zusatzalarm nach Minuten: ": "Backup after minutes: ",
+ "Bitte den Wecker erneut stellen.": "Please set the alarm again.",
  "Wecker ist gestellt": "Alarm is set",
  "Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.": "The alarm sound uses the alarm volume and rings even when the phone is on silent.",
  "Die Wecker-Lautstärke ist sehr niedrig (": "The alarm volume is very low (",
