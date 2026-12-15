@@ -27,6 +27,10 @@ final class AlarmSound {
     private static final long STEP_MS = 500;
 
     private static MediaPlayer player;
+    private static final java.util.List<MediaPlayer> tracks = new java.util.ArrayList<>();
+    private static final java.util.List<Float> weights = new java.util.ArrayList<>();
+    private static Runnable backup;
+    private static boolean silent;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static Runnable ramp;
 
@@ -75,7 +79,7 @@ final class AlarmSound {
 
     static synchronized boolean playing() {
         try {
-            return player != null && player.isPlaying();
+            return silent || (player != null && player.isPlaying());
         } catch (IllegalStateException e) {
             return false;
         }
@@ -83,40 +87,62 @@ final class AlarmSound {
 
     private static boolean play(Context context, String asset, double target, long rampStart, long rampEnd, double floor) {
         stopPlayer();
-        MediaPlayer mp = new MediaPlayer();
         try {
-            mp.setAudioAttributes(ALARM);
-            File custom = customFile(context);
-            if ("custom".equals(asset) && custom.exists()) {
-                mp.setDataSource(custom.getAbsolutePath());
-            } else {
-                String path = "custom".equals(asset) ? "sounds/meer.wav" : asset;
-                try (AssetFileDescriptor fd = context.getAssets().openFd("www/" + path)) {
-                    mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
+            if (asset != null && asset.startsWith("mix:")) {
+                org.json.JSONObject mix = new org.json.JSONObject(asset.substring(4));
+                org.json.JSONArray list = mix.getJSONArray("tracks");
+                if (list.length() > 3) return false;
+                for (int i = 0; i < list.length(); i++) {
+                    org.json.JSONArray track = list.getJSONArray(i);
+                    String path = track.getString(0);
+                    if (!path.matches("sounds/[a-z]+[.]wav|sunrise/(8|1[0-4])[.]mp3")) {
+                        throw new IllegalArgumentException("Unbekannte Tondatei");
+                    }
+                    prepare(context, path, (float) Math.min(1, Math.max(0, track.getDouble(1))));
                 }
+                // Ein leerer Mix ist ausdrücklich lautlos. Der Dienst darf ihn nicht durch Meer ersetzen.
+                silent = list.length() == 0;
+                int minutes = mix.optInt("backup", 0);
+                if (minutes > 0 && minutes <= 15) {
+                    long due = (floor == DAWN_FLOOR ? rampEnd : rampStart) + minutes * 60000L;
+                    backup = new Runnable() {
+                        public void run() {
+                            synchronized (AlarmSound.class) {
+                                if (backup == this) play(context, "sunrise/backup.mp3", target, 0, 1, 1);
+                            }
+                        }
+                    };
+                    handler.postDelayed(backup, Math.max(0, due - System.currentTimeMillis()));
+                }
+                if (silent) return true;
+            } else {
+                prepare(context, asset, 1f);
             }
-            mp.setLooping(true);
-            mp.prepare();
+            player = tracks.get(0);
         } catch (Exception e) {
-            mp.release();
+            stopPlayer();
             return false;
         }
-        player = mp;
         final double max = Math.max(0.05, Math.min(1, target));
         final double span = Math.max(1, rampEnd - rampStart);
         final float first = level(max, (System.currentTimeMillis() - rampStart) / span, floor);
-        mp.setVolume(first, first);
-        mp.start();
+        try {
+            setLevels(first);
+            for (MediaPlayer track : tracks) track.start();
+        } catch (IllegalStateException e) {
+            stopPlayer();
+            return false;
+        }
 
         // Leise beginnen und gleichmäßig (in Dezibel) lauter werden, bis rampEnd erreicht ist
         ramp = new Runnable() {
             @Override
             public void run() {
-                if (player == null) return;
+                if (player == null || ramp != this) return;
                 double p = (System.currentTimeMillis() - rampStart) / span;
                 float f = level(max, p, floor);
                 try {
-                    player.setVolume(f, f);
+                    setLevels(f);
                 } catch (IllegalStateException ignored) {
                     return;
                 }
@@ -140,13 +166,36 @@ final class AlarmSound {
     private static synchronized void stopPlayer() {
         if (ramp != null) handler.removeCallbacks(ramp);
         ramp = null;
-        if (player != null) {
-            try {
-                player.stop();
-            } catch (IllegalStateException ignored) {
+        if (backup != null) handler.removeCallbacks(backup);
+        backup = null;
+        silent = false;
+        for (MediaPlayer track : tracks) track.release();
+        tracks.clear();
+        weights.clear();
+        player = null;
+    }
+
+    private static void prepare(Context context, String asset, float weight) throws java.io.IOException {
+        MediaPlayer mp = new MediaPlayer();
+        tracks.add(mp);
+        weights.add(weight);
+        mp.setAudioAttributes(ALARM);
+        if ("custom".equals(asset) && customFile(context).exists()) {
+            mp.setDataSource(customFile(context).getAbsolutePath());
+        } else {
+            String path = "custom".equals(asset) ? "sounds/meer.wav" : asset;
+            try (AssetFileDescriptor fd = context.getAssets().openFd("www/" + path)) {
+                mp.setDataSource(fd.getFileDescriptor(), fd.getStartOffset(), fd.getLength());
             }
-            player.release();
-            player = null;
+        }
+        mp.setLooping(true);
+        mp.prepare();
+    }
+
+    private static synchronized void setLevels(float volume) {
+        for (int i = 0; i < tracks.size(); i++) {
+            float gain = volume * weights.get(i);
+            tracks.get(i).setVolume(gain, gain);
         }
     }
 

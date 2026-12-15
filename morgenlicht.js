@@ -87,10 +87,84 @@ try {
   if (typeof s.sleepSound === 'boolean') sleepSoundEl.checked = s.sleepSound;
 } catch {}
 
+// Die neue Oberfläche bearbeitet Entwürfe. Der Systemwecker bleibt bis zur Bestätigung unverändert.
+const frame = $('sunrise');
+const ui = () => frame.contentWindow?.SunriseUI;
+const profilePlan = window.SunrisePlan;
+let routine = null, pending = null;
+try { routine = JSON.parse(localStorage.getItem(SET_KEY))?.routine || null; } catch {}
+function armedEnd(){
+  try {const end=JSON.parse(alarmNative?.getPlan() || '{}').end;return end>Date.now()?end:0} catch {return 0}
+}
+function refreshHome(){ui()?.render()}
+function applyRoutine(data){
+  const plan=profilePlan.schedule(data);
+  routine=data;
+  const opt=data.s;
+  days=plan.days; dayTimes=plan.times; wake.value=plan.wake;
+  duration.value=opt.duration;lightOnEl.checked=opt.light;clockOnEl.checked=opt.night;
+  brightnessOnEl.checked=true;brightnessEl.value=opt.brightness;
+  volumeEl.value=Math.max(10,opt.volume);dawnSoundEl.checked=opt.early;
+  sleepSel.value='0';
+  dayTimeInputs.forEach(el=>el.value=dayTimes[el.dataset.daytime]||'');
+  applyClock();updateSelection();updateOverview();save();
+}
+function classic(){
+  ui()?.interrupt();frame.hidden=true;settingsEl.hidden=false;
+  $('returnHome').hidden=false;updateOverview();showArmed();window.scrollTo(0,0);
+}
+function home(){
+  settingsEl.hidden=true;frame.hidden=false;refreshHome()
+}
+window.Sunrise={
+  state(){
+    return {end:armedEnd(),native:!!alarmNative,en:LANG.lang==='en',
+      resume:!alarmNative&&!$('resume').hidden&&!currentRun,
+      message:status.textContent,
+      saved:localStorageSafe()?{days,times:dayTimes,wake:wake.value,
+        id:['sea','rain','forest','brook','river','nightingale','frogs','storm'].indexOf(selected),
+        options:{duration:+duration.value,light:lightOnEl.checked,brightness:brightness()*100,
+        early:dawnSoundEl.checked,night:clockOnEl.checked,volume:+volumeEl.value}}:null}
+  },
+  arm(data){if(!currentRun&&!starting){pending=data;openConfirm()}},
+  cancel(){$('armedOff').click();refreshHome()},
+  classic,diagnostics(){void runDiagnostics()},update(){$('updateBtn').click()},
+  language(i){LANG.setChoice(i?'en':'de');location.reload()},
+  resume(){$('resumeGo').click()}
+};
+function localStorageSafe(){try{return !!localStorage.getItem(SET_KEY)}catch{return false}}
+$('returnHome').onclick=home;
+frame.onload=()=>{if(ui())home()};
+frame.src='sunrise/index.html';
+window.addEventListener('focus',refreshHome);
+confirmDlg.addEventListener('close',()=>{pending=null;refreshHome()});
+function activeMix(end){
+  return routine?profilePlan.resolve(routine,end||currentRun?.end||armedEnd()||Date.now()):null;
+}
+function drawRoutine(progress){
+  const renderer=ui(), canvas=$('morningCanvas');
+  if(!renderer||!routine||!routine.s.light)return false;
+  canvas.hidden=false;canvas.style.opacity=String(brightness());
+  stage.style.background='#000';
+  renderer.draw(canvas,Math.max(0,Math.min(1,progress)),activeMix().scene,routine.s.sun);
+  return true;
+}
+function mixedVoice(ac,master){
+  const voices=[];
+  for(const [path,weight] of activeMix().tracks){
+    const source=ac.createBufferSource(),g=ac.createGain();
+    source.buffer=buffers.recorded[path]||buffers.recorded.forest;
+    if(!source.buffer){voices.push(K.buildVoice(ac,'forest',master,buffers,null));continue}
+    g.gain.value=weight;source.loop=true;source.connect(g).connect(master);source.start();
+    voices.push(source)
+  }
+  return {stop(){voices.forEach(v=>v.stop())}}
+}
+
 function save() {
   try {
     localStorage.setItem(SET_KEY, JSON.stringify({
-      wake:wake.value, dayTimes, duration:duration.value, selected, days, volume:Number(volumeEl.value), brightness:Number(brightnessEl.value), lightOn:lightOnEl.checked, clockOn:clockOnEl.checked, agendaOn:agendaOnEl.checked, dawnRise:dawnSoundEl.checked, brightnessOn:brightnessOnEl.checked,
+      routine, wake:wake.value, dayTimes, duration:duration.value, selected, days, volume:Number(volumeEl.value), brightness:Number(brightnessEl.value), lightOn:lightOnEl.checked, clockOn:clockOnEl.checked, agendaOn:agendaOnEl.checked, dawnRise:dawnSoundEl.checked, brightnessOn:brightnessOnEl.checked,
       snooze:snoozeSel.value, sleep:sleepSel.value, scene:sceneSel.value,
       vibrate:vibrateEl.checked, sleepSound:sleepSoundEl.checked
     }));
@@ -105,7 +179,7 @@ function save() {
 }
 const brightness = () => brightnessOnEl.checked ? Number(brightnessEl.value) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
-const volume = () => Number(volumeEl.value) / 100;
+const volume = () => routine && currentRun && !currentRun.preview ? routine.s.volume/100 : Number(volumeEl.value)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
 const settingsNow = () => ({wake:wake.value, days, times:dayTimes, lead:lightOnEl.checked ? Number(duration.value) : 0, sleep:Number(sleepSel.value)});
 const sleepOnlyMinutes = () => Number(sleepSel.value) || SLEEP_ONLY_DEFAULT;
@@ -258,11 +332,11 @@ const RECORDINGS = {
 };
 let recordingsReady = Promise.resolve();
 function loadRecordings() {
-  return Promise.all(Object.entries(RECORDINGS).map(async ([kind, url]) => {
+  return Promise.all([...Object.entries(RECORDINGS),...profilePlan.paths.filter(path=>path?.startsWith('sunrise/')).map(path=>[path,path])].map(async ([kind, url]) => {
     try {
       const response = await fetch(url);
       if (!response.ok) return;
-      buffers.recorded[kind] = await decode(await response.arrayBuffer());
+      buffers.recorded[kind] = buffers.recorded[url] = await decode(await response.arrayBuffer());
     } catch {}
   }));
 }
@@ -293,7 +367,8 @@ async function loadCustom() {
 }
 
 /** Android-App: Weckton über den Wecker-Kanal starten; false, wenn die Seite selbst spielen muss */
-function nativeAsset() {
+function nativeAsset(end) {
+  if(routine)return activeMix(end).asset;
   let asset = RECORDINGS[selected] || RECORDINGS.sea;
   if (selected === 'custom') {
     let stored = '';
@@ -311,7 +386,7 @@ function nativeAlarmStart(opts) {
 function nativeDawnStart(run) {
   if (!alarmNative || typeof alarmNative.startDawn !== 'function') return false;
   stopSound();
-  try { return !!alarmNative.startDawn(nativeAsset(), volume(), run.start, run.end); } catch { return false; }
+  try { return !!alarmNative.startDawn(nativeAsset(run.end), volume(), run.start, run.end); } catch { return false; }
 }
 /**
  * Android-App: Ton, Lautstärke, Schlummerzeit, Vibration und den nächsten Wiederholungstermin ablegen.
@@ -321,7 +396,7 @@ function nativeRingSetup(end) {
   if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
-  try { alarmNative.setRing(nativeAsset(), volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
+  try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
 }
 function nativeSchedule(start, end) {
   nativeRingSetup(end);
@@ -332,6 +407,7 @@ function nativePlaying() {
   try { return !!alarmNative.isPlaying(); } catch { return false; }
 }
 function scheduleChime(pb, delay) {
+  if(routine)return;
   const ac = context;
   pb.timers.push(setTimeout(() => {
     K.chime(ac, pb.master, ac.currentTime + 0.05);
@@ -358,7 +434,7 @@ function startPlayback(mode, opts = {}) {
   master.connect(ac.destination);
   let kind = selected === 'custom' && !customBuffer ? 'sea' : selected;
   if (SYNTH_FALLBACK[kind] && !buffers.recorded[kind]) kind = SYNTH_FALLBACK[kind];
-  const pb = {mode, master, voice:K.buildVoice(ac, kind, master, buffers, customBuffer), timers:[]};
+  const pb = {mode, master, voice:routine && mode!=='sample'?mixedVoice(ac,master):K.buildVoice(ac, kind, master, buffers, customBuffer), timers:[]};
   if (mode === 'sample') {
     // Hörprobe: leise beginnen, in 4 Sekunden auf die eingestellte Lautstärke
     master.gain.linearRampToValueAtTime(v * 0.25, now + 0.5);
@@ -431,6 +507,7 @@ function colorAt(progress) {
   return dim(dark.map((channel, index) => Math.round(channel + (bright[index] - channel) * fraction)));
 }
 function paint(progress) {
+  $('morningCanvas').hidden=true;
   stage.style.background = 'rgb(' + colorAt(progress).join(',') + ')';
 }
 /** Sonnenaufgang mit sichtbarer Sonne: Himmel als Verlauf, Sonne steigt von unten auf */
@@ -494,6 +571,14 @@ function startRing(run, now) {
     if (!run.nativeSound) startPlayback('alarm', soundOpts);
   }
   void ensureAudioRunning().then(updateAudioHint);
+  if(routine && !run.nativeSound && playback && activeMix().backup){
+    playback.timers.push(setTimeout(()=>{
+      if(currentRun===run && run.ringing && playback){
+        K.chime(context,playback.master,context.currentTime+.05);
+        playback.timers.push(setInterval(()=>K.chime(context,playback.master,context.currentTime+.05),6000));
+      }
+    },activeMix().backup*60000));
+  }
   if (run.vibrate) startVibration();
 }
 function snooze() {
@@ -562,8 +647,11 @@ function render() {
   else if (phase === 'night') paint(0);
   else if (phase === 'sunrise') {
     const progress = (now - run.start) / (run.end - run.start);
-    run.scene === 'sun' ? paintScene(progress) : paint(progress);
-  } else paint(1);
+    if(!drawRoutine(progress))run.scene === 'sun' ? paintScene(progress) : paint(progress);
+  } else if(phase==='ring' && routine){
+    if(!drawRoutine(1))paint(routine.s.light?1:0);
+  } else if(phase==='snooze' && routine)paint(0);
+  else paint(1);
   updateTexts(run, phase, now);
   if (run.preview && now >= (run.ringSince || Infinity) + 20000) { finish('preview'); return; }
   if (phase === 'ring' && run.ringing && !run.preview && now - run.ringSince >= AUTO_SNOOZE_MS) {
@@ -684,7 +772,7 @@ function closeStage() {
   stage.classList.remove('show-controls');
   delete stage.dataset.phase;
   delete stage.dataset.preview;
-  settingsEl.inert = false;
+  settingsEl.inert = false;frame.inert=false;
   exitFullscreen();
 }
 /** Android-App: nach dem Wecken den nächsten Wiederholungstermin beim System anmelden, sonst alles abmelden */
@@ -720,9 +808,10 @@ function armNative() {
   }
   clearRun();
   status.textContent = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
-  showArmed();
+  showArmed();refreshHome();
   // Einschlaflicht bleibt möglich; es lässt sich jederzeit mit einem Tipp beenden
-  if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
+  if (p.shortened && p.start < p.end) window.morgenlichtAlarmLaunch();
+  else if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
 }
 /** Der Wecker hat die App geöffnet: Licht und Ton laufen ohne Tippen weiter */
 window.morgenlichtAlarmLaunch = function () {
@@ -765,10 +854,17 @@ function finish(reason) {
   updateOverview();
   showArmed();
   run.trigger?.focus();
+  if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger){
+    ui()?.fade(activeMix(run.end).mix,routine.s.linger,routine.s.volume);
+  }
+  refreshHome();
 }
 async function start(opts, trigger) {
   if (starting || currentRun || !Z.parseTime(wake.value)) return;
   starting = true;
+  ui()?.interrupt();
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
+  frame.inert=true;
   // Klingelt der Wecker schon über Android, läuft der Ton weiter, statt neu leise zu beginnen
   if (!(opts.alarm && nativePlaying())) stopSound();
   const simple = !!(opts.preview || opts.sleepOnly);
@@ -782,12 +878,13 @@ async function start(opts, trigger) {
   const fullscreen = stage.requestFullscreen?.({navigationUI:'hide'}).catch(() => {});
   try {
     try { await unlockAudio(); } catch (error) { if (!opts.alarm) throw error; } // Wecker darf auch ohne Audiofreigabe starten (Hinweis „Tippen“ erscheint)
-    if (selected === 'custom') await loadCustom();
+    if (!routine && selected === 'custom') await loadCustom();
     await waitForRecordings();
   } catch (error) {
     starting = false;
     closeStage();
     void fullscreen?.then(() => { if (!currentRun) exitFullscreen(); });
+    if(!frame.hidden)classic();
     status.textContent = error.message === 'custom'
       ? t('Der eigene Ton ließ sich nicht laden. Wähle die Datei erneut oder einen anderen Ton.')
       : t('Ton konnte nicht gestartet werden. Prüfe die Audiofreigabe im Browser.');
@@ -813,7 +910,7 @@ async function start(opts, trigger) {
   if (!opts.sleepOnly) $('armed').hidden = true;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
-  if (!simple && alarmNative) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
+  if (!simple && alarmNative && currentRun.end>now) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
   render();
   stage.style.transition = opts.preview ? 'none' : 'background-color 1s linear';
   stage.focus({preventScroll:true});
@@ -827,7 +924,7 @@ function fillChecklist() {
   if (alarmNative) {
     items.push(['ok', t('Der Wecker wird beim System angemeldet und startet Licht und Ton auch bei gesperrtem Handy.')]);
     items.push(['ok', t('Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.')]);
-    if (typeof alarmNative.startSound === 'function') items.push(['ok', t('Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.')]);
+    if ((!pending || profilePlan.resolve(pending, Date.now()).tracks.length) && typeof alarmNative.startSound === 'function') items.push(['ok', t('Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.')]);
     items.push(...systemWarnings());
     items.push(['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
     fillList($('checklist'), items);
@@ -874,12 +971,19 @@ function fillList(list, items) {
 }
 function openConfirm() {
   if (currentRun || starting || !Z.parseTime(wake.value)) return;
-  const now = Date.now(), p = Z.plan(settingsNow(), now);
+  const plan=pending?profilePlan.schedule(pending):settingsNow();
+  const days=plan.days;
+  const now=Date.now(),p=Z.plan(plan,now);
   setText('confirmWhen', Z.dayWord(p.end, now, true) + ', ' + fmtTime.format(p.end));
-  setText('confirmIn', t('Licht ab ') + fmtTime.format(p.start) + ' · ' + Z.daysSummary(days));
+  setText('confirmIn', (plan.lead?t('Licht ab ') + fmtTime.format(p.start):t('Ohne Licht')) + ' · ' + Z.daysSummary(days));
   const sleepLine = $('confirmSleep');
   sleepLine.replaceChildren(t('Schlafdauer bis zum Wecken: '), Object.assign(document.createElement('strong'), {textContent:Z.fmtIn(p.end - now)}));
   const notes = [];
+  if(pending){
+    const mix=profilePlan.resolve(pending,p.end);
+    if(!mix.tracks.length)notes.push(t('Kein Weckton ausgewählt.'));
+    if(mix.backup)notes.push(t('Zusatzalarm nach Minuten: ')+mix.backup);
+  }
   if (p.shortened) notes.push(t('Bis zur Weckzeit ist weniger Zeit als der Lichtvorlauf – das Licht beginnt sofort und wird entsprechend schneller hell.'));
   if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
   if (days.length) notes.push(alarmNative ? t('Der Wecker wiederholt sich automatisch an den gewählten Tagen.') : t('Im Browser musst du den Wecker trotz Wiederholung jeden Abend neu stellen.'));
@@ -1028,7 +1132,7 @@ soundButtons.forEach(button => button.addEventListener('click', () => {
   const sound = button.dataset.sound;
   if (sound === 'custom' && !customInfo) { customFile.click(); return; }
   stopSound();
-  selected = sound;
+  routine=null;selected = sound;
   updateSelection();
   save();
 }));
@@ -1047,7 +1151,7 @@ customFile.addEventListener('change', async () => {
   }
   customInfo = {name:file.name, blob:file};
   stopSound();
-  selected = 'custom';
+  routine=null;selected = 'custom';
   updateSelection();
   save();
   syncCustomNative();
@@ -1058,7 +1162,7 @@ listen.addEventListener('click', async () => {
   if (playback) { stopSound(); return; }
   try {
     await unlockAudio();
-    if (selected === 'custom') await loadCustom();
+    if (!routine && selected === 'custom') await loadCustom();
     await waitForRecordings();
     if (starting || currentRun || playback) return;
     status.textContent = '';
@@ -1072,10 +1176,13 @@ listen.addEventListener('click', async () => {
 $('arm').addEventListener('click', openConfirm);
 $('confirmCancel').addEventListener('click', () => confirmDlg.close());
 $('confirmGo').addEventListener('click', () => {
+  if(pending)applyRoutine(pending);
+  else {routine=null;save()}
+  pending=null;
   confirmDlg.close();
   if (alarmNative) {
     try { alarmNative.requestNotifications(); } catch {}
-    armNative();
+    armNative();refreshHome();
     return;
   }
   start({}, $('arm'));

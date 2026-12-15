@@ -46,7 +46,7 @@ android {
 
     // Wecktöne unkomprimiert lassen, damit der Wecker-Kanal sie direkt abspielen kann
     androidResources {
-        noCompress 'wav'
+        noCompress 'wav', 'mp3'
     }
 
     lint {

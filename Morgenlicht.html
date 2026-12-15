@@ -16,7 +16,9 @@
 <title>Sunrise Clock</title>
 </head>
 <body>
+<iframe hidden title="Sunrise Clock" id="sunrise" allow="autoplay; screen-wake-lock"></iframe>
 <main id="settings">
+  <button type="button" class="secondary" id="returnHome" hidden>Zurück zu Sunrise Clock</button>
   <header class="top"><h1>Sunrise Clock</h1><p>Sanft aufwachen mit Licht und Naturtönen.</p></header>
 
   <div class="banner" id="resume" hidden role="region" aria-label="Gestellter Wecker">
@@ -237,6 +239,7 @@
 </dialog>
 
 <section class="stage" id="stage" hidden aria-label="Sunrise Clock Wecker" tabindex="-1">
+  <canvas id="morningCanvas" hidden aria-hidden="true"></canvas>
   <p class="sr-only" id="phase" role="status"></p>
   <div class="night" id="night">
     <p class="night-time" id="nightTime"></p>
@@ -259,6 +262,7 @@
 <script src="morgenlicht-i18n.js"></script>
 <script src="morgenlicht-zeit.js"></script>
 <script src="morgenlicht-klang.js"></script>
+<script src="sunrise/plan.js"></script>
 <script src="morgenlicht.js"></script>
 </body>
 </html>
