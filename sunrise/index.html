@@ -834,7 +834,10 @@
         d.setHours(...times[i].split(':'), 0, 0);
         if (days[i] && d > Date.now()) return { d, i, n };
       }
-      return { i: 0, d: new Date() };
+      let d = new Date();
+      d.setHours(...times[0].split(':'), 0, 0);
+      if (+d <= Date.now()) d.setDate(d.getDate() + 1);
+      return { i: 0, d };
     }
     function render() {
       const state = host.state();
@@ -901,7 +904,7 @@
       put(
         'start',
         ic('rise') +
-          (on && s.light
+          (s.light
             ? t('Licht beginnt um ', 'Light starts at ') +
               fmt(new Date(+d - s.duration * 60000))
             : t('Licht aus', 'Light off')),
@@ -1014,6 +1017,7 @@
           ...s,
           duration: [20, 30, 25][i],
           volume: [45, 32, 28][i],
+          manual: false,
           backup: 5,
           linger: 5,
           bed: 20,
@@ -1252,13 +1256,17 @@
       silence();
       ctx ||= new AudioContext();
       ctx.resume();
+      const total = Math.max(
+        100,
+        m.reduce((sum, [i, k]) => sum + (i === 9 ? 0 : k), 0),
+      );
       m.forEach(([i, k]) => {
         if (!k || i === 9) return;
         function out(src, weight, extra) {
           let g = ctx.createGain();
           g.gain.value = 0;
           src.connect(g).connect(ctx.destination);
-          nodes.push({ g, weight: (weight * k) / 100, ...extra });
+          nodes.push({ g, weight: (weight * k) / total, ...extra });
         }
         if (i === 16) {
           for (let f of [660, 880]) {
@@ -1280,7 +1288,7 @@
         } else {
           let audio = new Audio(sounds[i]);
           audio.loop = true;
-          out(ctx.createMediaElementSource(audio), 0.75, { audio });
+          out(ctx.createMediaElementSource(audio), 1, { audio });
           audio.play().catch(() => {
             if (nodes.some((n) => n.audio === audio))
               $('phase').textContent = t('Audio blockiert', 'Audio blocked');
@@ -1994,7 +2002,7 @@
       let v = $('inputTime').value;
       if (!v) return;
       if (all) {
-        if (!days.some(Boolean)) days[j] = 1;
+        if (!days.some(Boolean)) times[0] = v;
         days.forEach((x, k) => {
           if (x) times[k] = v;
         });
@@ -2216,7 +2224,7 @@
         unit = real ? 60000 : 1000,
         backup = false;
       c.hidden = mode === 2;
-      sim.style.color = mode === 2 ? '#96533e' : 'white';
+      sim.style.color = mode === 2 ? '#96533e' : '';
       sim.textContent = '';
       ph.textContent = '';
       let endButton =

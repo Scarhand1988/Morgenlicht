@@ -179,7 +179,7 @@ function save() {
 }
 const brightness = () => brightnessOnEl.checked ? Number(brightnessEl.value) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
-const volume = () => Number(volumeEl.value) / 100;
+const volume = () => routine && currentRun && !currentRun.preview ? routine.s.volume/100 : Number(volumeEl.value)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
 const settingsNow = () => ({wake:wake.value, days, times:dayTimes, lead:lightOnEl.checked ? Number(duration.value) : 0, sleep:Number(sleepSel.value)});
 const sleepOnlyMinutes = () => Number(sleepSel.value) || SLEEP_ONLY_DEFAULT;
@@ -332,11 +332,11 @@ const RECORDINGS = {
 };
 let recordingsReady = Promise.resolve();
 function loadRecordings() {
-  return Promise.all([...Object.entries(RECORDINGS),...profilePlan.paths.filter(Boolean).map(path=>[path,path])].map(async ([kind, url]) => {
+  return Promise.all([...Object.entries(RECORDINGS),...profilePlan.paths.filter(path=>path?.startsWith('sunrise/')).map(path=>[path,path])].map(async ([kind, url]) => {
     try {
       const response = await fetch(url);
       if (!response.ok) return;
-      buffers.recorded[kind] = await decode(await response.arrayBuffer());
+      buffers.recorded[kind] = buffers.recorded[url] = await decode(await response.arrayBuffer());
     } catch {}
   }));
 }
@@ -396,7 +396,7 @@ function nativeRingSetup(end) {
   if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
-  try { alarmNative.setRing(nativeAsset(end), volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
+  try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
 }
 function nativeSchedule(start, end) {
   nativeRingSetup(end);
@@ -649,8 +649,9 @@ function render() {
     const progress = (now - run.start) / (run.end - run.start);
     if(!drawRoutine(progress))run.scene === 'sun' ? paintScene(progress) : paint(progress);
   } else if(phase==='ring' && routine){
-    if(!drawRoutine(1))paint(0);
-  } else paint(1);
+    if(!drawRoutine(1))paint(routine.s.light?1:0);
+  } else if(phase==='snooze' && routine)paint(0);
+  else paint(1);
   updateTexts(run, phase, now);
   if (run.preview && now >= (run.ringSince || Infinity) + 20000) { finish('preview'); return; }
   if (phase === 'ring' && run.ringing && !run.preview && now - run.ringSince >= AUTO_SNOOZE_MS) {
@@ -809,7 +810,8 @@ function armNative() {
   status.textContent = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
   showArmed();refreshHome();
   // Einschlaflicht bleibt möglich; es lässt sich jederzeit mit einem Tipp beenden
-  if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
+  if (p.shortened && p.start < p.end) window.morgenlichtAlarmLaunch();
+  else if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
 }
 /** Der Wecker hat die App geöffnet: Licht und Ton laufen ohne Tippen weiter */
 window.morgenlichtAlarmLaunch = function () {
@@ -861,7 +863,7 @@ async function start(opts, trigger) {
   if (starting || currentRun || !Z.parseTime(wake.value)) return;
   starting = true;
   ui()?.interrupt();
-  if (confirmDlg.open)confirmDlg.close();
+  for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   frame.inert=true;
   // Klingelt der Wecker schon über Android, läuft der Ton weiter, statt neu leise zu beginnen
   if (!(opts.alarm && nativePlaying())) stopSound();
@@ -908,7 +910,7 @@ async function start(opts, trigger) {
   if (!opts.sleepOnly) $('armed').hidden = true;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
-  if (!simple && alarmNative) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
+  if (!simple && alarmNative && currentRun.end>now) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
   render();
   stage.style.transition = opts.preview ? 'none' : 'background-color 1s linear';
   stage.focus({preventScroll:true});
@@ -1168,7 +1170,6 @@ listen.addEventListener('click', async () => {
     listen.textContent = t('Hörprobe stoppen');
     sampleTimer = setTimeout(stopSound, 15000);
   } catch (error) {
-    if(!frame.hidden)classic();
     status.textContent = error.message === 'custom' ? t('Der eigene Ton ließ sich nicht laden.') : t('Ton konnte nicht gestartet werden.');
   }
 });
