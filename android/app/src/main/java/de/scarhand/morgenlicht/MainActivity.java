@@ -339,7 +339,10 @@ public class MainActivity extends Activity {
         /** Weckton über den Wecker-Kanal (klingelt auch bei lautlos). false = Seite spielt selbst. */
         @JavascriptInterface
         public boolean startSound(String asset, double volume, double from, boolean repeat, boolean preview) {
-            return AlarmSound.start(MainActivity.this, asset, volume, from, repeat, preview);
+            boolean ok = AlarmSound.start(MainActivity.this, asset, volume, from, repeat, preview);
+            // Klingeln (kein Test): ein lautloser oder gescheiterter Ton wird durch den Notfall-Ton ersetzt
+            if (!preview && !AlarmSound.audible()) ok = AlarmSound.startFallback(MainActivity.this, Math.max(0.25, volume));
+            return ok;
         }
 
         @JavascriptInterface
@@ -358,6 +361,12 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void setRing(String asset, double volume, double snoozeMin, boolean vibrate, double nextStart, double nextEnd) {
             AlarmScheduler.setRing(MainActivity.this, asset, volume, (int) snoozeMin, vibrate, (long) nextStart, (long) nextEnd);
+        }
+
+        /** Wochenplan, damit der Wecker auch ohne geöffnete Seite jeden Tag neu gestellt wird ("" = einmalig). */
+        @JavascriptInterface
+        public void setWeekly(String json) {
+            AlarmScheduler.setWeekly(MainActivity.this, json);
         }
 
         @JavascriptInterface
@@ -469,7 +478,11 @@ public class MainActivity extends Activity {
                                 .putExtra(Settings.EXTRA_APP_PACKAGE, getPackageName());
                         break;
                     default:
-                        intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        // Direkt fragen „Akku-Optimierung ausschalten?“, wie es Wecker-Apps tun
+                        intent = new Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, pkg);
+                        if (intent.resolveActivity(getPackageManager()) == null) {
+                            intent = new Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS);
+                        }
                 }
                 try {
                     startActivity(intent);

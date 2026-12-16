@@ -77,6 +77,45 @@ final class AlarmSound {
         return play(context, asset, target, startMs, Math.max(startMs + 1_000, endMs), DAWN_FLOOR);
     }
 
+    /** Klingt gerade wirklich ein Ton (nicht der ausdrücklich lautlose Mix)? */
+    static synchronized boolean audible() {
+        try {
+            return !silent && player != null && player.isPlaying();
+        } catch (IllegalStateException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Notfall-Weckton, wenn der gewählte Ton lautlos ist oder nicht startet: erst Meer aus der App,
+     * dann der Standard-Weckerton von Android. Wird in 30 Sekunden laut.
+     */
+    static synchronized boolean startFallback(Context context, double target) {
+        long now = System.currentTimeMillis();
+        double level = Math.max(0.4, Math.min(1, target));
+        if (play(context, "sounds/meer.wav", level, now, now + 30_000, 0.1) && audible()) return true;
+        stopPlayer();
+        try {
+            android.net.Uri uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(context, android.media.RingtoneManager.TYPE_ALARM);
+            if (uri == null) uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_ALARM);
+            if (uri == null) uri = android.media.RingtoneManager.getDefaultUri(android.media.RingtoneManager.TYPE_RINGTONE);
+            MediaPlayer mp = new MediaPlayer();
+            tracks.add(mp);
+            weights.add(1f);
+            mp.setAudioAttributes(ALARM);
+            mp.setDataSource(context, uri);
+            mp.setLooping(true);
+            mp.prepare();
+            player = mp;
+            mp.setVolume((float) level, (float) level);
+            mp.start();
+            return true;
+        } catch (Exception e) {
+            stopPlayer();
+            return false;
+        }
+    }
+
     static synchronized boolean playing() {
         try {
             return silent || (player != null && player.isPlaying());

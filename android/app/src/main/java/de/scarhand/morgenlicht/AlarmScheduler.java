@@ -34,7 +34,10 @@ final class AlarmScheduler {
     private static final String PREFS = "alarm";
     /** Ton, Lautstärke, Schlummerzeit und Folgetermin für den Wecker ohne Seite (auch vor dem ersten Entsperren). */
     private static final String RING_PREFS = "ring";
-    private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14;
+    private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14, CODE_GUARD = 15;
+    /** Sicherheitsnetz: so lange nach der Weckzeit prüft ein zweiter Alarm, ob es wirklich klingelt. */
+    static final long GUARD_DELAY_MS = 90_000L;
+    static final String EXTRA_END = "alarm_end";
 
     private AlarmScheduler() {
     }
@@ -55,6 +58,16 @@ final class AlarmScheduler {
 
         // Weckzeit: als Wecker beim System angemeldet (zeigt das Wecker-Symbol, funktioniert auch im Ruhezustand)
         manager.setAlarmClock(new AlarmManager.AlarmClockInfo(end, show), pending(context, CODE_RING, "ring"));
+
+        // Sicherheitsnetz: 90 Sekunden nach der Weckzeit ein zweiter, unabhängiger Alarm. Klingelt dann nichts
+        // (Dienst abgestürzt, Ton gescheitert, Alarm verschluckt), startet er den Weckton selbst.
+        // Ausschalten, Schlummern und neues Stellen melden ihn wieder ab.
+        PendingIntent guard = guardIntent(context, end);
+        try {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, end + GUARD_DELAY_MS, guard);
+        } catch (SecurityException e) {
+            manager.setAlarmClock(new AlarmManager.AlarmClockInfo(end + GUARD_DELAY_MS, show), guard);
+        }
 
         // Lichtbeginn: exakt, wenn erlaubt, sonst ebenfalls als Wecker
         if (start > now && start < end) {
@@ -158,6 +171,18 @@ final class AlarmScheduler {
         if (manager == null) return;
         manager.cancel(pending(context, CODE_LIGHT, "light"));
         manager.cancel(pending(context, CODE_RING, "ring"));
+        manager.cancel(guardIntent(context, 0));
+    }
+
+    private static PendingIntent guardIntent(Context context, long end) {
+        Intent intent = new Intent(context, AlarmReceiver.class).setAction(ACTION)
+                .putExtra(EXTRA_PHASE, "guard").putExtra(EXTRA_END, end);
+        return PendingIntent.getBroadcast(context, CODE_GUARD, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+    }
+
+    /** Geplante Weckzeit oder 0. */
+    static long plannedEnd(Context context) {
+        return prefs(context).getLong("end", 0);
     }
 
     private static void clear(Context context) {
@@ -200,13 +225,73 @@ final class AlarmScheduler {
         SharedPreferences r = ringPrefs(context);
         long nextStart = r.getLong("nextStart", 0), nextEnd = r.getLong("nextEnd", 0);
         long now = System.currentTimeMillis();
+        if (nextEnd <= now) {
+            // Kein (gültiger) Folgetermin von der Seite: aus dem gespeicherten Wochenplan berechnen
+            long[] p = nextFromWeekly(context, now + 60_000L);
+            if (p != null) {
+                nextStart = p[0];
+                nextEnd = p[1];
+            }
+        }
         if (nextEnd > now) {
-            // Der Folgetermin wird damit verbraucht; die Seite legt beim nächsten Stellen einen neuen an
-            r.edit().putLong("nextStart", 0).putLong("nextEnd", 0).apply();
+            // Gleich den übernächsten Termin vormerken, damit die Kette auch ohne geöffnete Seite nie abreißt
+            long[] after = nextFromWeekly(context, nextEnd + 60_000L);
+            r.edit().putLong("nextStart", after == null ? 0 : after[0]).putLong("nextEnd", after == null ? 0 : after[1]).apply();
             schedule(context, Math.max(nextStart, 0), nextEnd);
         } else {
             cancel(context);
         }
+    }
+
+    /**
+     * Wochenplan der Seite für das Klingeln ohne Seite: {"wake":"06:00","days":[1,2],"times":{"1":"05:30"},"lead":20}.
+     * days wie in JavaScript (0 = Sonntag). Leer oder null: einmaliger Wecker, keine Wiederholung.
+     */
+    static void setWeekly(Context context, String json) {
+        ringPrefs(context).edit().putString("weekly", json == null ? "" : json).apply();
+    }
+
+    /** Nächste Weckzeit nach {@code after} aus dem Wochenplan, wie nextWake() der Seite; null ohne Wiederholung. */
+    static long[] nextFromWeekly(Context context, long after) {
+        String json = ringPrefs(context).getString("weekly", "");
+        if (json == null || json.isEmpty()) return null;
+        try {
+            org.json.JSONObject w = new org.json.JSONObject(json);
+            org.json.JSONArray days = w.optJSONArray("days");
+            if (days == null || days.length() == 0) return null;
+            boolean[] active = new boolean[7];
+            for (int i = 0; i < days.length(); i++) {
+                int d = days.getInt(i);
+                if (d >= 0 && d < 7) active[d] = true;
+            }
+            org.json.JSONObject times = w.optJSONObject("times");
+            String wake = w.optString("wake", "");
+            int lead = Math.max(0, w.optInt("lead", 0));
+            for (int offset = 0; offset <= 7; offset++) {
+                Calendar c = Calendar.getInstance();
+                c.setTimeInMillis(after);
+                c.add(Calendar.DAY_OF_YEAR, offset);
+                int day = c.get(Calendar.DAY_OF_WEEK) - 1; // 0 = Sonntag wie in JavaScript
+                if (!active[day]) continue;
+                String value = times == null ? "" : times.optString(String.valueOf(day), "");
+                int[] hm = parseTime(value);
+                if (hm == null) hm = parseTime(wake);
+                if (hm == null) continue;
+                c.set(Calendar.HOUR_OF_DAY, hm[0]);
+                c.set(Calendar.MINUTE, hm[1]);
+                c.set(Calendar.SECOND, 0);
+                c.set(Calendar.MILLISECOND, 0);
+                long end = c.getTimeInMillis();
+                if (end > after) return new long[]{end - lead * 60_000L, end};
+            }
+        } catch (org.json.JSONException | RuntimeException ignored) {
+        }
+        return null;
+    }
+
+    private static int[] parseTime(String value) {
+        if (value == null || !value.matches("([01]\\d|2[0-3]):[0-5]\\d")) return null;
+        return new int[]{Integer.parseInt(value.substring(0, 2)), Integer.parseInt(value.substring(3, 5))};
     }
 
     static boolean unlocked(Context context) {

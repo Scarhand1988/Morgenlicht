@@ -186,7 +186,7 @@
  "Vollbild-Benachrichtigungen sind nicht erlaubt – bei gesperrtem Handy öffnet sich die App nicht von selbst.": "Full-screen notifications are not allowed – the app will not open by itself on a locked phone.",
  "Die Medienlautstärke ist sehr niedrig (": "The media volume is very low (",
  " %). Der Weckton läuft darüber.": " %). The alarm sound plays through it.",
- "Tipp: Nimm Sunrise Clock von der Akku-Optimierung aus, damit Android den Wecker nicht verzögert.": "Tip: exclude Sunrise Clock from battery optimization so Android does not delay the alarm.",
+ "Akku-Optimierung ist an – Android kann den Wecker bremsen. Bitte für Sunrise Clock ausschalten (wie bei der Uhr-App).": "Battery optimization is on – Android may hold the alarm back. Please turn it off for Sunrise Clock (like the Clock app).",
  "Alle nötigen Freigaben sind erteilt.": "All required permissions are granted.",
  " Öffnen": " Open",
  "Schlafdauer bis zum Wecken: ": "Sleep until the alarm: ",
