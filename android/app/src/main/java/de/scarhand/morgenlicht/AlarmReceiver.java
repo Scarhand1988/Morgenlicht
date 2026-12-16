@@ -41,6 +41,14 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
+        if ("guard".equals(phase)) {
+            // Sicherheitsnetz 90 s nach der Weckzeit. Ausschalten, Schlummern und neues Stellen hätten
+            // diesen Alarm abgemeldet – er kommt also nur an, wenn der Wecker nicht erledigt ist.
+            long end = intent.getLongExtra(AlarmScheduler.EXTRA_END, 0);
+            if (end != AlarmScheduler.plannedEnd(context)) return;
+            if (AlarmService.running() || AlarmSound.audible()) return;
+            phase = "ring";
+        }
         if ("ring".equals(phase)) {
             // Jetzt klingelt es: das Symbol "Wecker gestellt" wird nicht mehr gebraucht
             AlarmScheduler.hideStatus(context);

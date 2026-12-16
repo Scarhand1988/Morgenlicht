@@ -31,6 +31,10 @@ public class AlarmService extends Service {
     /** Wie auf der Seite: nach 20 Min. ohne Reaktion schlummern, höchstens 3-mal, dann Ende. */
     private static final long RING_MS = 20 * 60_000L;
     private static final int AUTO_SNOOZE_MAX = 3;
+    /** Zur Weckzeit nie leiser als 25 % (auch wenn in der App 0 oder ein lautloser Mix gewählt ist). */
+    private static final float MIN_RING_VOLUME = 0.25f;
+    /** Wächter: in den ersten Minuten alle 5 Sekunden prüfen, ob wirklich ein Ton läuft. */
+    private static final long WATCH_MS = 5_000L, WATCH_SPAN_MS = 5 * 60_000L;
 
     private static AlarmService instance;
     /** Die Seite hat den Weckton übernommen und kümmert sich um Schlummern und Ende. */
@@ -38,6 +42,17 @@ public class AlarmService extends Service {
 
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
+    private long watchUntil;
+    private final Runnable watchdog = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (AlarmService.class) {
+                if (instance != AlarmService.this) return;
+            }
+            ensureAudible();
+            if (System.currentTimeMillis() < watchUntil) handler.postDelayed(this, WATCH_MS);
+        }
+    };
     private final Runnable timeout = () -> {
         if (pageAttached) return;
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
@@ -92,20 +107,30 @@ public class AlarmService extends Service {
             wakeLock.acquire(RING_MS + 60_000L);
         }
 
-        // Läuft der Ton schon (Sonnenaufgang der Seite), einfach weiterlaufen lassen
-        if (!AlarmSound.playing()) {
-            SharedPreferences r = AlarmScheduler.ringPrefs(this);
+        // Läuft schon ein hörbarer Ton (Sonnenaufgang der Seite), weiterlaufen lassen.
+        // Ein lautloser Mix zählt zur Weckzeit nicht: Dann klingelt der gewählte Ton bzw. der Notfall-Ton.
+        SharedPreferences r = AlarmScheduler.ringPrefs(this);
+        if (!AlarmSound.audible()) {
             String asset = r.getString("asset", "sounds/meer.wav");
-            float volume = r.getFloat("volume", 0.8f);
+            float volume = Math.max(MIN_RING_VOLUME, r.getFloat("volume", 0.8f));
             boolean repeat = r.getInt("autoSnoozes", 0) > 0;
-            if (!AlarmSound.start(this, asset, volume, 0, repeat, false)) {
-                AlarmSound.start(this, "sounds/meer.wav", volume, 0, repeat, false);
-            }
-            if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
+            AlarmSound.start(this, asset, volume, 0, repeat, false);
+            ensureAudible();
         }
+        if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, RING_MS);
+        watchUntil = System.currentTimeMillis() + WATCH_SPAN_MS;
+        handler.removeCallbacks(watchdog);
+        handler.postDelayed(watchdog, WATCH_MS);
         return START_NOT_STICKY;
+    }
+
+    /** Kein hörbarer Ton? Dann Notfall-Ton (Meer, sonst Android-Weckerton). */
+    private void ensureAudible() {
+        if (AlarmSound.audible()) return;
+        float volume = Math.max(MIN_RING_VOLUME, AlarmScheduler.ringPrefs(this).getFloat("volume", 0.8f));
+        AlarmSound.startFallback(this, volume);
     }
 
     private Notification buildNotification() {
@@ -152,6 +177,7 @@ public class AlarmService extends Service {
     private void shutdown() {
         handler.post(() -> {
             handler.removeCallbacks(timeout);
+            handler.removeCallbacks(watchdog);
             AlarmSound.vibrate(this, false);
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
             wakeLock = null;
@@ -164,6 +190,7 @@ public class AlarmService extends Service {
     @Override
     public void onDestroy() {
         handler.removeCallbacks(timeout);
+        handler.removeCallbacks(watchdog);
         synchronized (AlarmService.class) {
             if (instance == this) {
                 instance = null;

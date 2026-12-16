@@ -397,6 +397,11 @@ function nativeRingSetup(end) {
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
   try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
+  // Wochenplan für die App: Sie stellt den nächsten Tag dann auch selbst, falls die Seite nicht geöffnet wird
+  if (typeof alarmNative.setWeekly === 'function') {
+    const w = settingsNow();
+    try { alarmNative.setWeekly(days.length ? JSON.stringify({wake:w.wake, days:w.days, times:w.times, lead:w.lead}) : ''); } catch {}
+  }
 }
 function nativeSchedule(start, end) {
   nativeRingSetup(end);
@@ -949,7 +954,7 @@ function systemWarnings() {
   if (s.fullScreen === false) rows.push(['warn', t('Vollbild-Benachrichtigungen sind nicht erlaubt – bei gesperrtem Handy öffnet sich die App nicht von selbst.'), 'fullscreen']);
   if (s.alarmChannel && Number.isFinite(s.alarmVolume) && s.alarmVolume < 20) rows.push(['warn', t('Die Wecker-Lautstärke ist sehr niedrig (') + s.alarmVolume + t(' %). Der Weckton läuft darüber.')]);
   if (!s.alarmChannel && Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
-  if (s.batteryFree === false) rows.push(['', t('Tipp: Nimm Sunrise Clock von der Akku-Optimierung aus, damit Android den Wecker nicht verzögert.'), 'battery']);
+  if (s.batteryFree === false) rows.push(['warn', t('Akku-Optimierung ist an – Android kann den Wecker bremsen. Bitte für Sunrise Clock ausschalten (wie bei der Uhr-App).'), 'battery']);
   if (!rows.length && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
   return rows;
 }
