@@ -35,6 +35,9 @@ import java.util.concurrent.Executors;
  */
 final class Updater {
     private static final String LATEST = "https://api.github.com/repos/Scarhand1988/Morgenlicht/releases/latest";
+    /** Ohne API: github.com leitet auf das neueste Release weiter (kein Abfrage-Limit wie bei der API). */
+    private static final String LATEST_PAGE = "https://github.com/Scarhand1988/Morgenlicht/releases/latest";
+    private static final String DOWNLOAD = "https://github.com/Scarhand1988/Morgenlicht/releases/download/";
     private static final String APK_NAME = "SunriseClock.apk";
     private static final long AUTO_INTERVAL = 12 * 3600_000L;
     static final String ACTION_INSTALLED = "de.scarhand.morgenlicht.UPDATE_STATUS";
@@ -63,18 +66,31 @@ final class Updater {
         if (manual) toast(activity, german ? "Suche nach Updates …" : "Checking for updates …");
         worker.execute(() -> {
             Release release = null;
+            String reason = null;
             try {
                 release = fetchLatest();
-            } catch (Exception ignored) {
+            } catch (Exception e) {
+                reason = why(e);
+            }
+            if (release == null) {
+                // Die GitHub-API erlaubt ohne Anmeldung nur 60 Abfragen pro Stunde und Internet-Adresse.
+                // Im Mobilfunk teilen sich viele Handys eine Adresse, dann antwortet sie mit 403.
+                // Darum zweiter Weg über die normale Release-Seite.
+                try {
+                    release = fetchLatestPage();
+                } catch (Exception e) {
+                    reason = (reason == null ? "" : reason + " / ") + why(e);
+                }
             }
             final Release found = release;
+            final String why = reason;
             main.post(() -> {
                 busy = false;
                 if (activity.isFinishing() || activity.isDestroyed()) return;
                 long installed = installedVersion(activity);
                 if (found == null) {
-                    if (manual) toast(activity, german ? "Keine Verbindung zu GitHub. Bitte später erneut versuchen."
-                            : "Could not reach GitHub. Please try again later.");
+                    if (manual) toast(activity, (german ? "Keine Verbindung zu GitHub. Bitte später erneut versuchen."
+                            : "Could not reach GitHub. Please try again later.") + (why == null ? "" : " (" + why + ")"));
                 } else if (found.version > installed) {
                     offer(activity, found);
                 } else if (manual) {
@@ -193,6 +209,27 @@ final class Updater {
         throw new IllegalStateException("no apk");
     }
 
+    /** Neueste Version über die Weiterleitung von github.com (…/releases/tag/apk-1.0.N), ohne API. */
+    private static Release fetchLatestPage() throws Exception {
+        HttpURLConnection connection = (HttpURLConnection) new URL(LATEST_PAGE).openConnection();
+        connection.setConnectTimeout(15_000);
+        connection.setReadTimeout(30_000);
+        connection.setInstanceFollowRedirects(false);
+        connection.setRequestProperty("User-Agent", "SunriseClock-Android");
+        String location;
+        try {
+            int code = connection.getResponseCode();
+            location = connection.getHeaderField("Location");
+            if (code < 300 || code >= 400 || location == null) throw new IllegalStateException("HTTP " + code);
+        } finally {
+            connection.disconnect();
+        }
+        String tag = location.substring(location.lastIndexOf('/') + 1);
+        if (!tag.matches("apk-1\\.0\\.\\d+")) throw new IllegalStateException("Tag " + tag);
+        long version = Long.parseLong(tag.substring(tag.lastIndexOf('.') + 1));
+        return new Release(version, DOWNLOAD + tag + "/" + APK_NAME);
+    }
+
     private static HttpURLConnection open(String url) throws Exception {
         HttpURLConnection connection = (HttpURLConnection) new URL(url).openConnection();
         connection.setConnectTimeout(15_000);
@@ -215,6 +252,10 @@ final class Updater {
         } catch (PackageManager.NameNotFoundException e) {
             return 0;
         }
+    }
+
+    private static String why(Exception e) {
+        return e.getMessage() != null ? e.getMessage() : e.getClass().getSimpleName();
     }
 
     static boolean german() {
