@@ -17,9 +17,19 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [34, 35]
+        include:
+          - { api: 34, stand: neu }
+          - { api: 36, stand: neu }
+          - { api: 34, stand: alt }
     steps:
       - uses: actions/checkout@v4
+
+      # GEGENPROBE, nur vorübergehend: App-Stand 1.0.16 mit dem alten Fehler
+      - name: Alte App einsetzen
+        if: matrix.stand == 'alt'
+        run: |
+          git fetch --depth=1 origin 5e0524a1c167017ab871d7cc03a5bfe211307d65
+          git restore --source=FETCH_HEAD -- android sunrise morgenlicht.js morgenlicht-i18n.js morgenlicht-sw.js
 
       - uses: actions/setup-node@v4
         with:
@@ -52,7 +62,6 @@ jobs:
           df -h
 
       - name: Wecker stellen und klingeln lassen
-        # Der Emulator startet schon am Testdatum (-rtc, UTC): Ein Zeitsprung um Wochen friert ihn ein.
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -62,7 +71,7 @@ jobs:
           cores: 3
           ram-size: 3072M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan -qemu -rtc base=2027-01-12T18:50:00
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan
           script: node tests/wecktest.mjs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Zustand des Testrechners
@@ -76,6 +85,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wecktest-ergebnis-${{ matrix.api }}
+          name: wecktest-ergebnis-${{ matrix.api }}-${{ matrix.stand }}
           path: wecktest-ergebnis/
           if-no-files-found: ignore
