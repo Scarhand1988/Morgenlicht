@@ -77,7 +77,31 @@ final class AlarmScheduler {
             if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, start, light);
             else manager.setAlarmClock(new AlarmManager.AlarmClockInfo(start, show), light);
         }
-        showStatus(context, start, end);
+        // Läuft gerade der Sonnenaufgang, steht dessen Hinweis schon da; dann keinen zweiten daneben (siehe clearNotices)
+        boolean dawn = start > 0 && start <= now && start < end;
+        if (!dawn) clearNotices(context);
+        if (!dawn || !alarmNoticeActive(context)) showStatus(context, start, end);
+    }
+
+    /**
+     * Alle Hinweise der App entfernen, bevor ein neuer kommt. Ab Android 16 fasst das System zwei Hinweise einer App
+     * zu einer Gruppe zusammen und öffnet dann den Weckbildschirm bei gesperrtem Handy nicht mehr.
+     * Darum steht immer nur einer da: "Wecker gestellt" oder der Wecker selbst.
+     */
+    static void clearNotices(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        manager.cancel(STATUS_ID);
+        manager.cancel(AlarmService.NOTIFICATION_ID);
+    }
+
+    private static boolean alarmNoticeActive(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return false;
+        for (android.service.notification.StatusBarNotification n : manager.getActiveNotifications()) {
+            if (n.getId() == AlarmService.NOTIFICATION_ID) return true;
+        }
+        return false;
     }
 
     /**
@@ -130,11 +154,6 @@ final class AlarmScheduler {
         } catch (RuntimeException ignored) {
             // Ohne Benachrichtigungs-Erlaubnis bleibt das System-Wecker-Symbol von setAlarmClock
         }
-    }
-
-    static void hideStatus(Context context) {
-        NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager != null) manager.cancel(STATUS_ID);
     }
 
     private static String dayWord(long ms, boolean german) {
@@ -225,7 +244,7 @@ final class AlarmScheduler {
 
     private static void clear(Context context) {
         prefs(context).edit().clear().apply();
-        hideStatus(context);
+        clearNotices(context);
     }
 
     private static PendingIntent pending(Context context, int code, String phase) {

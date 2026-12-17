@@ -12,6 +12,7 @@ Die App ist ein Wecker. Ein Wecker, der nicht klingelt, ist der schlimmste Fehle
 6. **Jeder neue Weg im Weckablauf schreibt ins Weckprotokoll** (`AlarmLog`).
 7. **Fehler beim Wecken:** erst das Weckprotokoll vom Handy ansehen (Zahnrad → „Gerät prüfen“ → „Ergebnis kopieren“), dann einen Schritt im Wecktest ergänzen, der den Fehler zeigt, dann reparieren.
 8. **Nichts als „auf dem Handy getestet“ melden,** was nur im Emulator oder im Browser lief.
+9. **Immer nur ein Hinweis der App gleichzeitig** (`clearNotices`). Zwei Hinweise gruppiert Android 16, und der Weckbildschirm öffnet sich nicht mehr.
 
 ## Prüfen
 

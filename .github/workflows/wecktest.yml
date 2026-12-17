@@ -17,7 +17,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        api: [36]
+        api: [34, 36] # Android 14 und 16
     steps:
       - uses: actions/checkout@v4
 

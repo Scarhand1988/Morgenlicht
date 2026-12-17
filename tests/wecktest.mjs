@@ -117,8 +117,8 @@ function evidence(name) {
 function explain() {
   try {
     const lines = adb('logcat', '-d', '-b', 'all').split('\n').filter((l) =>
-      !/AppsFilter|am_pss|am_proc_bound/.test(l) && /morgenlicht|full.?screen.?intent|\bFSI\b|VisualInterruption|NotificationInterrupt|BackgroundActivity|Background activity|BAL_/i.test(l));
-    console.log('  Android dazu:\n' + lines.slice(-60).map((l) => '  | ' + l.slice(0, 420)).join('\n'));
+      !/AppsFilter|am_pss|am_proc_bound|sysui_multi_action|NotificationListener|PrefCtrl|notification_alert|PromiseIcon|am_wtf/.test(l) && /morgenlicht|full.?screen.?intent|\bFSI\b|VisualInterruption|NotificationInterrupt|BackgroundActivity|Background activity|BAL_/i.test(l));
+    console.log('  Android dazu:\n' + lines.slice(-30).map((l) => '  | ' + l.slice(0, 420)).join('\n'));
     const ui = sh('dumpsys activity service com.android.systemui/.SystemUIService').split('\n').filter((l) =>
       /FSI|full.?screen.?intent/i.test(l) && /morgenlicht|FSI_|decision/i.test(l));
     console.log(ui.slice(-12).map((l) => '  | Oberfläche: ' + l.trim().slice(0, 300)).join('\n'));
@@ -188,11 +188,13 @@ try {
   await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
   await check('Bildschirm ist an', awake, true);
 
-  title('Weckzeit 05:04');
+  title('Weckzeit 05:04, Bildschirm im Sonnenaufgang wieder ausgeschaltet');
+  await lock();
   await setClock('2027-01-13 05:03:45');
   await check('Weck-Dienst läuft im Vordergrund', foreground, true, 45);
   await check('Weckton läuft', sounding, true);
   await check('Weckbildschirm ist da', phase, 'ring');
+  await check('Bildschirm ist wieder an', awake, true);
 
   title('Schlummern bei gesperrtem Handy');
   const minutes = await page('Number(snoozeSel.value)');

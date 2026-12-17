@@ -53,9 +53,9 @@ public class AlarmReceiver extends BroadcastReceiver {
             if (AlarmService.running() || AlarmSound.audible()) return;
             phase = "ring";
         }
+        // Das Symbol "Wecker gestellt" muss weg, sonst öffnet Android 16 den Weckbildschirm nicht
+        AlarmScheduler.clearNotices(context);
         if ("ring".equals(phase)) {
-            // Jetzt klingelt es: das Symbol "Wecker gestellt" wird nicht mehr gebraucht
-            AlarmScheduler.hideStatus(context);
             // Weckton direkt über Android, unabhängig davon, ob sich die App öffnen kann
             boolean started = false;
             try {
