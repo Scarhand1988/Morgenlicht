@@ -207,6 +207,8 @@ try {
   await check('Profil Wochenende: Samstag 08:00', systemAlarm, '2027-01-16 08:00');
   await page(`${UI}.useProfile(0)`);
   await check('Profil Arbeit: wieder 05:04', systemAlarm, '2027-01-13 05:04');
+  await check('Alpenmorgen nutzt separaten Weckton', () =>
+    sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`).includes('sunrise/17.mp3'), true);
 
   title('Nacht bei gesperrtem Handy, Sonnenaufgang 04:44');
   await lock();
@@ -214,6 +216,9 @@ try {
   await setClock('2027-01-13 04:43:50');
   await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
   await check('Bildschirm ist an', awake, true);
+  await check('Licht beginnt ohne Naturton', sounding, false);
+  await setClock('2027-01-13 04:58:50');
+  await check('Naturton in den letzten fünf Minuten', sounding, true, 45);
 
   title('Weckzeit 05:04, Bildschirm im Sonnenaufgang wieder ausgeschaltet');
   await lock();

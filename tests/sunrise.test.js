@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { resolve, schedule, paths } = require('../sunrise/plan.js');
+const { resolve, schedule, paths, dawnStart } = require('../sunrise/plan.js');
 const Z = require('../morgenlicht-zeit.js');
 const profile = () => ({
   s: { light: true, duration: 20, volume: 60, backup: 0 },
@@ -19,15 +19,30 @@ test('Montag und Sonntag behalten getrennte Zeiten', () => {
   assert.equal(Z.plan(plan, p.end + 60000).end, +new Date(2026, 11, 14, 6, 30));
 });
 test('Szenen verwenden Naturtöne und Pure Light bleibt still', () => {
-  for (let i = 0; i < 6; i++)
+  for (let i = 0; i < 7; i++)
     assert.equal(
       resolve({ ...profile(), selected: i }, Date.now()).tracks.length,
       i === 5 ? 0 : 1,
     );
   assert.equal(
     resolve({ ...profile(), selected: 2 }, 0).tracks[0][0],
-    'sounds/wald.wav',
+    'sunrise/12.mp3',
   );
+});
+test('Alpenmorgen und Fensterregen trennen Naturton und Klingelton', () => {
+  for (const [selected, nature] of [[0, 10], [6, 15]]) {
+    const p = { ...profile(), selected };
+    const plan = resolve(p, 0);
+    assert.deepEqual(plan.tracks, [[`sunrise/${nature}.mp3`, 0.8]]);
+    assert.deepEqual(plan.ringTracks, [['sunrise/17.mp3', 1]]);
+    assert.deepEqual(JSON.parse(plan.dawnAsset.slice(4)).tracks, plan.tracks);
+    p.s.manual = true;
+    p.s.mix = [[1, 80]];
+    assert.equal(resolve(p, 0).separateWake, false);
+    assert.deepEqual(resolve(p, 0).ringTracks, [['sounds/regen.wav', 0.8]]);
+  }
+  assert.equal(dawnStart(0, 20 * 60_000), 15 * 60_000);
+  assert.equal(dawnStart(250_000, 300_000), 250_000);
 });
 test('Mix summiert sich auf höchstens 100 Prozent und ignoriert Stille', () => {
   const p = profile();

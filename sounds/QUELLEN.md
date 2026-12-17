@@ -18,3 +18,17 @@ Die ersten drei Dateien wurden am 13.11.2026 zuerst eingebunden, die übrigen f�
 Bei allen drei Dateien wurde das Ende 0,75 s weich in den Anfang überblendet (für eine Schleife ohne Sprung) und die Lautstärke auf einen Effektivwert von etwa −20 dBFS angeglichen.
 
 Fehlen die Dateien oder lassen sie sich nicht laden (zum Beispiel wenn Morgenlicht.html direkt als lokale Datei geöffnet wird), nutzt die App automatisch die erzeugten Klänge.
+
+## Szenenmischungen in V6
+
+Die Stereo-Dateien unter `sunrise/` verwenden die oben aufgeführten lokalen Aufnahmen. Die Kanalbreite entsteht bei der Mischung. Die Originalaufnahmen liegen in Mono vor.
+
+| Datei | Mischung |
+|---|---|
+| 10.mp3 | Alpenmorgen mit Bachbett und einzelnen Vogelrufen aus der Waldaufnahme |
+| 11.mp3 | Tropenstrand mit Brandung und heller abgemischten Ausläufern |
+| 12.mp3 | Zauberwald mit Waldvögeln, leisem Wind und vereinzelten Fröschen |
+| 13.mp3 | Toskana mit Nachtigall, vereinzelten Waldvögeln und warmer Luftbewegung |
+| 14.mp3 | Über den Wolken mit erzeugtem Wind und entferntem Wasser |
+| 15.mp3 | Regen am Fenster mit der Fensterregenaufnahme und erzeugten Einzeltropfen |
+| 17.mp3 | Eigenständig erzeugte kurze Weckmelodie für Alpenmorgen und Regen am Fenster |

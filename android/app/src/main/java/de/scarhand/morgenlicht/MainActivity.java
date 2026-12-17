@@ -102,6 +102,8 @@ public class MainActivity extends Activity {
         settings.setDomStorageEnabled(true);
         settings.setMediaPlaybackRequiresUserGesture(false);
         settings.setAllowFileAccess(false);
+        // Die mitgelieferten V6-Dateien direkt aus der APK laden, nicht aus einem alten WebView-Cache.
+        settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         web.setWebViewClient(new WebViewClient() {
             @Override
@@ -392,7 +394,13 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean startDawn(String asset, double volume, double startMs, double endMs) {
-            return AlarmSound.startDawn(MainActivity.this, asset, volume, (long) startMs, (long) endMs);
+            synchronized (AlarmService.class) {
+                // Ein verspäteter Sonnenaufgang darf den bereits gestarteten Weckton nicht ersetzen.
+                if (AlarmService.running() || System.currentTimeMillis() >= endMs) return false;
+                boolean ok = AlarmSound.startDawn(MainActivity.this, asset, volume, (long) startMs, (long) endMs);
+                if (ok) AlarmLog.add(MainActivity.this, "Naturton im Sonnenaufgang gestartet", "Dawn nature sound started");
+                return ok;
+            }
         }
 
         @JavascriptInterface
