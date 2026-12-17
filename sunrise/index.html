@@ -769,6 +769,7 @@
   <script>
     const cloneData = (value) => JSON.parse(JSON.stringify(value));
     const host = parent.Sunrise;
+    const audioPlan = parent.SunrisePlan;
     if (!host) location.replace('../Morgenlicht.html');
     const $ = (id) => document.getElementById(id),
       panelEl = $('panel'),
@@ -825,6 +826,7 @@
                 'Waldmorgen',
                 'Wiesenvögel',
                 'Höhenwind',
+                'Regen am Fenster',
               ],
               [
                 'Stream & birds',
@@ -832,6 +834,7 @@
                 'Forest dawn',
                 'Meadow birds',
                 'High wind',
+                'Rain at the window',
               ],
             ),
           ),
@@ -1021,6 +1024,7 @@
           'Toskana',
           'Über den Wolken',
           'Pure Light',
+          'Regen am Fenster',
         ],
         [
           'Alpine dawn',
@@ -1029,32 +1033,14 @@
           'Tuscany',
           'Above the clouds',
           'Pure Light',
+          'Rain at the window',
         ],
       );
     let selected = 0,
       playing = 0,
       randomDay = false,
       fav = [];
-    const sounds = [
-      'meer',
-      'regen',
-      'wald',
-      'bach',
-      'fluss',
-      'nachtigall',
-      'froesche',
-      'gewitter',
-    ]
-      .map((n) => '../sounds/' + n + '.wav')
-      .concat([
-        '8.mp3',
-        null,
-        '10.mp3',
-        '11.mp3',
-        '12.mp3',
-        '13.mp3',
-        '14.mp3',
-      ]);
+    const sounds = audioPlan.paths.map((path) => path && '../' + path);
     const names = () =>
       t(['Arbeit', 'Wochenende', 'Urlaub'], ['Work', 'Weekend', 'Holiday']);
     let active = 0,
@@ -1125,6 +1111,7 @@
       days.splice(0, 7, ...p.days);
       times.splice(0, 7, ...p.times);
       selected = p.selected;
+      if (!s.manual && !s.shuffle) s.mix = sceneMix(selected);
       randomDay = p.randomDay;
       fav = p.fav;
       $('enabled').checked = p.enabled;
@@ -1170,7 +1157,7 @@
       ];
     }
     function current() {
-      return randomDay ? pick(fav.length ? fav : [0, 1, 2, 3, 4]) : selected;
+      return randomDay ? pick(fav.length ? fav : audioPlan.places) : selected;
     }
     function sample(list) {
       return list[Math.floor(Math.random() * list.length)];
@@ -1178,21 +1165,18 @@
     function setScene(i) {
       randomDay = false;
       s.custom = false;
-      selected = (i + 6) % 6;
+      const count = audioPlan.sceneTones.length;
+      selected = (i + count) % count;
       if (!s.manual) {
-        s.mix = [
-          [sceneTone(selected), 80],
-          [9, 0],
-          [9, 0],
-        ];
+        s.mix = sceneMix(selected);
         s.shuffle = false;
         if (selected === 5) s.backup = 0;
       }
       persist();
       render();
     }
-    function sceneTone(i) {
-      return [10, 11, 2, 13, 14, 9][i];
+    function sceneMix(i) {
+      return [[audioPlan.sceneTones[i], 80], [9, 0], [9, 0]];
     }
     function scenePanel() {
       sheet(
@@ -1240,7 +1224,7 @@
       drawTiles();
     }
     function drawTiles() {
-      for (let i = 0; i < 6; i++)
+      for (let i = 0; i < audioPlan.sceneTones.length; i++)
         if ($('tile' + i) && panelEl.open) paint($('tile' + i), 0.82, i);
     }
     function heart(i, b) {
@@ -1404,7 +1388,7 @@
                 } ↗</button>`,
             )
             .join('') +
-          toggle(t('Mit dem Licht beginnen', 'Start with sunrise'), 'early') +
+          toggle(t('Naturklang vor der Weckzeit', 'Nature sound before the alarm'), 'early') +
           toggle(
             t('Zufälliger Naturton', 'Random nature sound'),
             'shuffle',
@@ -1421,7 +1405,7 @@
             .join('') +
           '</div></details><details><summary>' +
           t('Tonquellen', 'Audio credits') +
-          '</summary><p>Wikimedia Commons · Morgenlicht · WAV</p><p>Sunrise Natur · MP3 · 29 s × 5</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Ocean_Waves_on_a_Tropical_Beach.ogg">Ocean Waves on a Tropical Beach.ogg</a> · Jarrod stanley (Beschreibung nennt J.D. Savanyu) · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg">Rain against the window.ogg</a> · cori · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Birds_forest.ogg">Birds forest.ogg</a> · nicht abgefragt, siehe Dateiseite · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg">Shallow small river with stony riverbed.ogg</a> · stephan · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Sanna_river_rapids.ogg">Sanna river rapids.ogg</a> · Jarrod stanley · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Nachtigall.ogg">Nachtigall.ogg</a> · Membeth · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Edible_frogs,_sounds._May._The_Village_of_Krzemienica,_%C5%81%C3%B3d%C5%BA_Voivodeship,_Poland.ogg">Edible frogs, sounds. May. The Village of Krzemienica, Łódź Voivodeship, Poland.ogg</a> · WrS.tm.pl · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg">Thunderstorm after hot summer day 17 minutes 01 of 04.ogg</a> · stephan · gemeinfrei</p><p>Wind · Sunrise Clock · Synthese</p></details>',
+          '</summary><p>Wikimedia Commons · Morgenlicht · WAV</p><p>Sunrise Natur · Stereo · 66 s × 6</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Ocean_Waves_on_a_Tropical_Beach.ogg">Ocean Waves on a Tropical Beach.ogg</a> · Jarrod stanley (Beschreibung nennt J.D. Savanyu) · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg">Rain against the window.ogg</a> · cori · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Birds_forest.ogg">Birds forest.ogg</a> · nicht abgefragt, siehe Dateiseite · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg">Shallow small river with stony riverbed.ogg</a> · stephan · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Sanna_river_rapids.ogg">Sanna river rapids.ogg</a> · Jarrod stanley · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Nachtigall.ogg">Nachtigall.ogg</a> · Membeth · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Edible_frogs,_sounds._May._The_Village_of_Krzemienica,_%C5%81%C3%B3d%C5%BA_Voivodeship,_Poland.ogg">Edible frogs, sounds. May. The Village of Krzemienica, Łódź Voivodeship, Poland.ogg</a> · WrS.tm.pl · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg">Thunderstorm after hot summer day 17 minutes 01 of 04.ogg</a> · stephan · gemeinfrei</p><p>Wind · Sunrise Clock · Synthese</p></details>',
       );
       $('volume').addEventListener('input', () => gain(level));
     }
@@ -1811,7 +1795,54 @@
             'rgba(255,235,198,' + 0.24 * ((p - 0.82) / 0.18) ** 2 + ')';
           c.fillRect(0, 0, el.clientWidth, el.clientHeight);
         }
-      } else landscape(el, p, i);
+      } else if (i === 6) rainWindow(el, p);
+      else landscape(el, p, i);
+    }
+
+    function rainWindow(el, p) {
+      const w = el.clientWidth, h = el.clientHeight;
+      if (!w || !h) return;
+      if (el.width !== 2 * w || el.height !== 2 * h) {
+        el.width = 2 * w;
+        el.height = 2 * h;
+      }
+      const c = el.getContext('2d');
+      c.setTransform(2, 0, 0, 2, 0, 0);
+      c.fillStyle = '#0c1826';
+      c.fillRect(0, 0, w, h);
+      const clouds = images[4];
+      if (clouds.complete && clouds.naturalWidth) {
+        const scale = Math.max(w / clouds.width, h / clouds.height);
+        c.globalAlpha = 0.1 + 0.77 * p;
+        c.drawImage(clouds, (w - clouds.width * scale) / 2,
+          (h - clouds.height * scale) / 2, clouds.width * scale, clouds.height * scale);
+        c.globalAlpha = 1;
+      }
+      const morning = c.createLinearGradient(0, 0, 0, h);
+      morning.addColorStop(0, '#11253b72');
+      morning.addColorStop(0.65, 'rgba(255,195,132,' + (0.32 * p ** 2) + ')');
+      morning.addColorStop(1, '#101925d9');
+      c.fillStyle = morning;
+      c.fillRect(0, 0, w, h);
+      for (let i = 1; i <= 86; i++) {
+        const x = ((i * 0.618034) % 1) * w;
+        const y = ((i * 0.414214 + motion * (0.015 + i % 4 * 0.01)) % 1) * h;
+        const r = 0.4 + (i % 7) * 0.21;
+        c.strokeStyle = 'rgba(184,216,236,' + (0.10 + 0.22 * p) + ')';
+        c.beginPath();
+        c.moveTo(x, y - 4 * r);
+        c.quadraticCurveTo(x + r, y - r, x, y);
+        c.stroke();
+        c.fillStyle = 'rgba(224,236,243,' + (0.19 + 0.22 * p) + ')';
+        c.beginPath();
+        c.ellipse(x, y, r, r * 1.65, -0.07, 0, 2 * Math.PI);
+        c.fill();
+      }
+      c.fillStyle = '#101a25d9';
+      c.fillRect(w * 0.68, 0, Math.max(3, w * 0.019), h);
+      c.fillRect(0, h * 0.88, w, h * 0.12);
+      c.fillStyle = 'rgba(214,157,110,' + (0.27 * p) + ')';
+      c.fillRect(0, h * 0.88, w, 2);
     }
 
     function alpine(el, p) {
@@ -2297,19 +2328,24 @@
       playing = mode
         ? selected
         : randomDay && !real
-          ? sample(fav.length ? fav : [0, 1, 2, 3, 4])
+          ? sample(fav.length ? fav : audioPlan.places)
           : current();
       let tracks =
         s.shuffle && !mode
           ? [[real ? pick(s.pool, 2) : sample(s.pool), 85]]
-          : !s.manual && randomDay
-            ? [[sceneTone(playing), 80]]
+          : !s.manual && !s.shuffle
+            ? sceneMix(playing)
             : s.mix;
       let duration = real
         ? mode
           ? s.bed * 60000
           : Math.max(1, +target - Date.now() - wait)
         : 12000;
+      const separateWake = !mode && audioPlan.staged(playing, s);
+      const wakeMix = [[audioPlan.wakeTone, 100]];
+      const dawnDuration = real
+        ? Math.min(duration, target - audioPlan.dawnStart(+target - duration, +target))
+        : duration * Math.min(1, 5 / s.duration);
       let start = Date.now() + wait,
         stage = mode === 2 ? 'night' : 'rise',
         last = -1e4,
@@ -2331,7 +2367,8 @@
       function ring() {
         stage = 'ring';
         start = Date.now();
-        gain(1);
+        if (separateWake) startAudio(wakeMix, 0.3);
+        else gain(1);
         ph.textContent = t('Guten Morgen', 'Good morning');
         backup = false;
         f.innerHTML =
@@ -2359,7 +2396,7 @@
           }
           stage = 'fade';
           start = Date.now();
-          if (backup) startAudio(tracks, 0.55);
+          if (backup || separateWake) startAudio(tracks, 0.55);
           ph.textContent =
             t('Dein Morgen · ', 'Your morning · ') + titles()[playing];
           f.innerHTML = '<p></p>' + endButton;
@@ -2404,7 +2441,8 @@
         sim.textContent = fmt(real || mode ? new Date() : target);
         if (stage === 'rise') {
           p = mode ? 1 - v : v;
-          gain(mode ? p * p : s.early && s.light ? p * p : 0);
+          const dawn = Math.max(0, (dt - (duration - dawnDuration)) / dawnDuration);
+          gain(mode ? p * p : s.early && s.light ? (separateWake ? 0.32 * dawn ** 2 : p * p) : 0);
           ph.textContent = mode
             ? t('Abendruhe', 'Sunset')
             : (randomDay ? t('Heute Morgen in … ', 'This morning in … ') : '') +
@@ -2435,7 +2473,7 @@
           sim.textContent =
             Math.max(0, Math.ceil((5 * unit - dt) / 1000)) + ' s';
           if (dt >= 5 * unit) {
-            startAudio(tracks, 1);
+            if (!separateWake) startAudio(tracks, 1);
             ring();
           }
         } else if (
@@ -2466,6 +2504,8 @@
           'light',
           playing === 5 && p > 0.62 && s.brightness > 50,
         );
+        if (stage === 'ring' && separateWake && !backup)
+          gain(0.3 ** (1 - Math.min(1, dt / (real ? 30000 : 4000))));
         paint(c, p);
         if (mode && p < 0.52) stars(c, Math.min(1, (0.52 - p) * 3));
         c.style.filter =
