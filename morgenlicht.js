@@ -93,9 +93,10 @@ const ui = () => frame.contentWindow?.SunriseUI;
 const profilePlan = window.SunrisePlan;
 let routine = null, pending = null;
 try { routine = JSON.parse(localStorage.getItem(SET_KEY))?.routine || null; } catch {}
-function armedEnd(){
-  try {const end=JSON.parse(alarmNative?.getPlan() || '{}').end;return end>Date.now()?end:0} catch {return 0}
+function nativePlan(){
+  try {const p=JSON.parse(alarmNative?.getPlan() || '{}');return Number.isFinite(p.end)?p:{start:0,end:0}} catch {return {start:0,end:0}}
 }
+function armedEnd(){const end=nativePlan().end;return end>Date.now()?end:0}
 function refreshHome(){ui()?.render()}
 function applyRoutine(data){
   const plan=profilePlan.schedule(data);
@@ -118,7 +119,8 @@ function home(){
 }
 window.Sunrise={
   state(){
-    return {end:armedEnd(),native:!!alarmNative,en:LANG.lang==='en',
+    const plan=nativePlan(),warning=alarmNative&&plan.end>Date.now()?systemWarnings().find(w=>w[0]==='warn'):null;
+    return {end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
       resume:!alarmNative&&!$('resume').hidden&&!currentRun,
       message:status.textContent,
       saved:localStorageSafe()?{days,times:dayTimes,wake:wake.value,
@@ -126,7 +128,21 @@ window.Sunrise={
         options:{duration:+duration.value,light:lightOnEl.checked,brightness:brightness()*100,
         early:dawnSoundEl.checked,night:clockOnEl.checked,volume:+volumeEl.value}}:null}
   },
-  arm(data){if(!currentRun&&!starting){pending=data;openConfirm()}},
+  /** Android-App: sofort stellen, ohne zweiten Schritt. Im Browser bleibt die Bestätigung, weil dort die Nachtansicht startet. */
+  arm(data){
+    if(currentRun||starting)return;
+    if(!alarmNative){pending=data;openConfirm();return}
+    applyRoutine(data);
+    try { alarmNative.requestNotifications(); } catch {}
+    armNative();
+  },
+  /** Geänderte Einstellungen (Profil, Licht, Ton) sofort in den gestellten Wecker übernehmen */
+  sync(data){
+    if(!alarmNative||currentRun||starting||!armedEnd())return false;
+    applyRoutine(data);
+    return true;
+  },
+  routine(){return routine},
   cancel(){$('armedOff').click();refreshHome()},
   classic,diagnostics(){void runDiagnostics()},update(){$('updateBtn').click()},
   language(i){LANG.setChoice(i?'en':'de');location.reload()},
@@ -172,8 +188,13 @@ function save() {
   // Android-App: geänderter Ton, Lautstärke usw. gelten auch für den schon gestellten Wecker
   if (alarmNative) {
     try {
-      const plan = JSON.parse(alarmNative.getPlan());
-      if (Number.isFinite(plan.end) && plan.end > Date.now()) nativeRingSetup(plan.end);
+      const plan = nativePlan(), now = Date.now();
+      if (plan.end > now) {
+        // start 0 = Schlummern: Der neue Termin gilt erst danach
+        const p = plan.start && !currentRun && !starting ? Z.plan(settingsNow(), now) : null;
+        if (p && (p.end !== plan.end || !p.shortened && p.start !== plan.start)) { nativeSchedule(p.start, p.end); showArmed(); }
+        else nativeRingSetup(plan.end);
+      }
     } catch {}
   }
 }
@@ -385,7 +406,7 @@ function nativeAlarmStart(opts) {
 /** Android-App: Ton über den Wecker-Kanal, der mit dem Sonnenaufgang bis zur Weckzeit lauter wird */
 function nativeDawnStart(run) {
   if (!alarmNative || typeof alarmNative.startDawn !== 'function') return false;
-  stopSound();
+  stopWebSound();
   try { return !!alarmNative.startDawn(nativeAsset(run.end), volume(), run.start, run.end); } catch { return false; }
 }
 /**
@@ -407,9 +428,11 @@ function nativeSchedule(start, end) {
   nativeRingSetup(end);
   alarmNative.schedule(start, end);
 }
-function nativePlaying() {
-  if (!alarmNative || typeof alarmNative.isPlaying !== 'function') return false;
-  try { return !!alarmNative.isPlaying(); } catch { return false; }
+/** Android-App: Der Weck-Dienst klingelt (oder klingelt schon); false, wenn die Seite selbst spielen muss */
+function nativeRing() {
+  if (!alarmNative || typeof alarmNative.ring !== 'function') return false;
+  stopWebSound();
+  try { return !!alarmNative.ring(); } catch { return false; }
 }
 function scheduleChime(pb, delay) {
   if(routine)return;
@@ -457,9 +480,10 @@ function startPlayback(mode, opts = {}) {
   } else if (opts.preview) {
     master.gain.linearRampToValueAtTime(v * 0.6, now + 2);
   } else {
-    const ramp = opts.repeat ? 60 : 180;
+    // Sofort deutlich hörbar, nach 30 Sekunden volle Lautstärke (wie AlarmSound.java)
+    const ramp = 30;
     master.gain.cancelScheduledValues(now);
-    master.gain.setValueAtTime(Math.max(0.0001, v * (opts.repeat ? 0.05 : 0.02)), now);
+    master.gain.setValueAtTime(Math.max(0.0001, v * (opts.repeat ? 0.5 : 0.3)), now);
     master.gain.exponentialRampToValueAtTime(Math.max(0.0001, v), now + ramp);
     scheduleChime(pb, ramp * 1000);
   }
@@ -467,8 +491,11 @@ function startPlayback(mode, opts = {}) {
   return pb;
 }
 function stopSound() {
-  clearTimeout(sampleTimer);
   if (alarmNative && typeof alarmNative.stopSound === 'function') { try { alarmNative.stopSound(); } catch {} }
+  stopWebSound();
+}
+function stopWebSound() {
+  clearTimeout(sampleTimer);
   listen.textContent = t('Ton anhören');
   if (!playback) return;
   playback.timers.forEach(id => { clearTimeout(id); clearInterval(id); });
@@ -561,8 +588,8 @@ function startRing(run, now) {
   run.ringSince = now;
   stage.classList.remove('show-controls');
   const soundOpts = {preview:run.preview, repeat:run.ringCount > 0};
-  if (!run.preview && run.ringCount === 0 && nativePlaying()) {
-    // Der Ton läuft schon über Android (Sonnenaufgang oder Wecker ohne Seite) – einfach weiterlaufen lassen
+  if (!run.preview && nativeRing()) {
+    // Der Weck-Dienst von Android klingelt, auch wenn die Seite verdeckt oder eingefroren ist
     run.nativeSound = true;
   } else if (playback?.mode === 'dawn' && run.ringCount === 0) {
     playback.mode = 'alarm';
@@ -595,7 +622,11 @@ function snooze() {
   stopSound();
   stopVibration();
   updateAudioHint();
-  if (!run.preview) saveRun();
+  if (!run.preview) {
+    saveRun();
+    // Schlummern als Systemalarm: klingelt auch, wenn das Handy gesperrt oder die App eingefroren ist
+    if (alarmNative) { try { alarmNative.schedule(0, run.snoozeUntil); run.planEnd = run.snoozeUntil; } catch {} }
+  }
   $('awakeBtn').focus();
   render();
 }
@@ -644,6 +675,8 @@ function render() {
   const run = currentRun;
   if (!run) return;
   const now = Date.now();
+  // In der Benachrichtigung beendet, geschlummert oder übersprungen: Android ist schon weiter, die Seite folgt nur
+  if (run.planEnd && nativePlan().end !== run.planEnd) { finish('external'); return; }
   const phase = Z.phaseAt(run, now);
   if (phase === 'done') { finish('sleepdone'); return; }
   if (phase !== run.phase) enterPhase(run, phase, now);
@@ -781,11 +814,12 @@ function closeStage() {
   exitFullscreen();
 }
 /** Android-App: nach dem Wecken den nächsten Wiederholungstermin beim System anmelden, sonst alles abmelden */
-function planNextAlarm(reason) {
-  if (!alarmNative) return;
+function planNextAlarm(reason, run) {
+  if (!alarmNative || reason === 'external') return;
   try {
-    if (days.length && reason !== 'off') {
-      const p = Z.plan(settingsNow(), Date.now() + 60000);
+    if (days.length) {
+      // Vor der Weckzeit ausgeschaltet gilt nur für heute: Der nächste Termin liegt nach dem beendeten
+      const p = Z.plan(settingsNow(), Math.max(Date.now(), run.end) + 60000);
       nativeSchedule(p.start, p.end);
     } else alarmNative.cancel();
   } catch {}
@@ -809,6 +843,13 @@ function armNative() {
   const now = Date.now(), p = Z.plan(settingsNow(), now);
   try { nativeSchedule(p.start, p.end); } catch {
     status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    refreshHome();
+    return;
+  }
+  // Nachsehen, ob Android den Termin wirklich übernommen hat
+  if (armedEnd() !== p.end) {
+    status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    refreshHome();
     return;
   }
   clearRun();
@@ -834,24 +875,25 @@ function finish(reason) {
   currentRun = null;
   clearTimeout(tickTimer);
   clearTimeout(controlsTimer);
-  stopSound();
-  stopVibration();
+  // Extern beendet: Der Ton gehört dann nicht mehr dieser Seite
+  if (reason === 'external') stopWebSound(); else { stopSound(); stopVibration(); }
   if (screenLock) void screenLock.release().catch(() => {});
   screenLock = null;
   stopScreenFallback();
   closeStage();
   updateAudioHint();
-  if (!run.preview && !run.sleepOnly) { clearRun(); planNextAlarm(reason); }
+  if (!run.preview && !run.sleepOnly) { clearRun(); planNextAlarm(reason, run); }
   const now = Date.now();
   if (run.preview) status.textContent = t('Test beendet.');
   else if (run.sleepOnly) status.textContent = reason === 'sleepdone' ? t('Einschlaflicht beendet. Gute Nacht!') : t('Einschlaflicht ausgeschaltet.');
   else if (reason === 'timeout') status.textContent = t('Der Wecker hat ') + (AUTO_SNOOZE_MAX + 1) + t('-mal ohne Reaktion geklingelt und wurde beendet.');
-  else if (reason === 'off') status.textContent = t('Wecker ausgeschaltet.');
+  else if (reason === 'external') status.textContent = '';
+  else if (reason === 'off') status.textContent = alarmNative && days.length ? t('Für heute ausgeschaltet. Der nächste Termin ist gestellt.') : t('Wecker ausgeschaltet.');
   else if (reason === 'awake') {
     let text = Z.greeting(now) + t('! Wecker beendet.');
     if (days.length) {
       const next = Z.nextWake(wake.value, days, now, dayTimes);
-      text += t(' Nächster Termin: ') + Z.dayWord(next, now, false) + t(' um ') + fmtTime.format(next) + t(' – stell den Wecker abends wieder.');
+      text += t(' Nächster Termin: ') + Z.dayWord(next, now, false) + t(' um ') + fmtTime.format(next) + (alarmNative ? '.' : t(' – stell den Wecker abends wieder.'));
     }
     status.textContent = text;
     showAgenda();
@@ -871,7 +913,7 @@ async function start(opts, trigger) {
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   frame.inert=true;
   // Klingelt der Wecker schon über Android, läuft der Ton weiter, statt neu leise zu beginnen
-  if (!(opts.alarm && nativePlaying())) stopSound();
+  if (opts.alarm && alarmNative) stopWebSound(); else stopSound();
   const simple = !!(opts.preview || opts.sleepOnly);
   stage.classList.remove('show-controls');
   stage.style.transition = 'none';
@@ -909,11 +951,12 @@ async function start(opts, trigger) {
     preview:!!opts.preview, sleepOnly:!!opts.sleepOnly, trigger, ringing:false, phase:null, wasHidden:false,
     vibrate:vibrateEl.checked && canVibrate, sleepSound:sleepSoundEl.checked, scene:sceneSel.value,
     dawnSound:dawnSoundEl.checked,
+    planEnd:!simple && alarmNative ? nativePlan().end : 0,
     snoozeMs:opts.preview ? 5000 : Number(snoozeSel.value) * 60000
   };
   $('resume').hidden = true;
   if (!opts.sleepOnly) $('armed').hidden = true;
-  setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : t('Wecker ausschalten'));
+  setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : alarmNative && days.length ? t('Für heute ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
   if (!simple && alarmNative && currentRun.end>now) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
   render();
@@ -1008,7 +1051,7 @@ function showFlash() {
 /* ---------- Gerät prüfen ---------- */
 async function runDiagnostics() {
   const rows = [];
-  const add = (cls, label, detail) => rows.push([cls, label + ': ' + detail]);
+  const add = (cls, label, detail, kind) => rows.push([cls, label + ': ' + detail, kind]);
   fillList($('diagList'), [['', t('Prüfung läuft …')]]);
   setText('diagNote', '');
   diagDlg.showModal();
@@ -1039,8 +1082,14 @@ async function runDiagnostics() {
   add(fileStore ? 'ok' : 'warn', t('Eigenen Ton speichern'), fileStore ? t('funktioniert') : t('nicht möglich – eigener Ton gilt nur bis zum Neuladen'));
   const controlled = !!navigator.serviceWorker?.controller;
   add(controlled ? 'ok' : '', t('Offline-Betrieb'), controlled ? t('aktiv') : t('nicht aktiv (nur über https verfügbar)'));
-  if (alarmNative) systemWarnings().forEach(([cls, text]) => add(cls, 'System', text));
+  if (alarmNative) systemWarnings().forEach(([cls, text, kind]) => add(cls, 'System', text, kind));
   add(standalone ? 'ok' : '', t('Als App geöffnet'), standalone ? t('ja') : t('nein – im Browser-Tab'));
+  if (alarmNative && typeof alarmNative.getLog === 'function') {
+    let lines = [];
+    try { lines = alarmNative.getLog().split('\n').filter(Boolean); } catch {}
+    rows.push(['', t('Weckprotokoll (neueste zuerst):') + (lines.length ? '' : ' ' + t('noch leer'))]);
+    lines.reverse().forEach(line => rows.push(['', line]));
+  }
   fillList($('diagList'), rows);
   diagText = t('Sunrise Clock – Gerätecheck ') + new Date(Date.now()).toLocaleString(LANG.locale) + '\n' +
     'Browser: ' + navigator.userAgent + '\n' + rows.map(([cls, text]) => (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '○ ') + text).join('\n');

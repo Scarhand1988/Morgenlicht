@@ -149,6 +149,8 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new CalendarBridge(), "MorgenlichtKalender");
         web.addJavascriptInterface(new AlarmBridge(), "MorgenlichtAlarm");
         alarmLaunch = savedInstanceState == null && getIntent().hasExtra(AlarmScheduler.EXTRA_PHASE);
+        // Wecker verpasst (z. B. Handy war aus): nächsten Termin stellen, damit die Wiederholung weiterläuft
+        if (!alarmLaunch) AlarmScheduler.repair(this, false);
 
         hideSystemBars();
 
@@ -343,6 +345,28 @@ public class MainActivity extends Activity {
             // Klingeln (kein Test): ein lautloser oder gescheiterter Ton wird durch den Notfall-Ton ersetzt
             if (!preview && !AlarmSound.audible()) ok = AlarmSound.startFallback(MainActivity.this, Math.max(0.25, volume));
             return ok;
+        }
+
+        /**
+         * Die Seite zeigt den Weckbildschirm: Der Weck-Dienst klingelt (oder klingelt schon).
+         * Nur so läuft der Ton weiter, wenn die Seite in den Hintergrund kommt.
+         */
+        @JavascriptInterface
+        public boolean ring() {
+            try {
+                if (!AlarmService.running()) AlarmService.start(MainActivity.this);
+                AlarmService.markPageAttached();
+                return true;
+            } catch (RuntimeException e) {
+                AlarmLog.add(MainActivity.this, "Weck-Dienst abgelehnt: " + e, "Alarm service refused: " + e);
+                return false;
+            }
+        }
+
+        /** Weckprotokoll, eine Zeile je Ereignis, älteste zuerst. */
+        @JavascriptInterface
+        public String getLog() {
+            return AlarmLog.read(MainActivity.this);
         }
 
         @JavascriptInterface

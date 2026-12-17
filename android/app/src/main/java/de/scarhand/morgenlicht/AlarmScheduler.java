@@ -52,6 +52,7 @@ final class AlarmScheduler {
         prefs(context).edit().putLong("start", start).putLong("end", end).apply();
         AlarmManager manager = context.getSystemService(AlarmManager.class);
         if (manager == null) return;
+        AlarmLog.add(context, "Gestellt auf " + AlarmLog.time(end), "Set for " + AlarmLog.time(end));
 
         PendingIntent show = PendingIntent.getActivity(context, CODE_SHOW,
                 new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
@@ -81,7 +82,8 @@ final class AlarmScheduler {
 
     /**
      * Kleines Wecker-Symbol oben in der Statusleiste, solange der Wecker gestellt ist.
-     * Leise Benachrichtigung ohne Ton; Antippen öffnet die App, "Ausschalten" meldet den Wecker ab.
+     * Leise Benachrichtigung ohne Ton; Antippen öffnet die App. Der Knopf lässt nur den nächsten Termin aus;
+     * ohne Wiederholung meldet er den Wecker ab.
      */
     static void showStatus(Context context, long start, long end) {
         NotificationManager manager = context.getSystemService(NotificationManager.class);
@@ -120,7 +122,8 @@ final class AlarmScheduler {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, german ? "Ausschalten" : "Turn off", off).build())
+                .addAction(new Notification.Action.Builder(null, hasWeekly(context) ? (german ? "Nächsten überspringen" : "Skip next")
+                        : (german ? "Ausschalten" : "Turn off"), off).build())
                 .build();
         try {
             manager.notify(STATUS_ID, notification);
@@ -147,15 +150,50 @@ final class AlarmScheduler {
     }
 
     static void cancel(Context context) {
+        AlarmLog.add(context, "Ausgeschaltet, kein Wecker mehr gestellt", "Turned off, no alarm set");
         cancelAlarms(context);
         clear(context);
     }
 
-    /** Nach Neustart oder App-Update: gespeicherte Zeiten erneut planen. */
+    /** Bis zu dieser Verspätung klingelt ein verpasster Wecker nach einem Neustart noch. */
+    private static final long LATE_RING_MS = 15 * 60_000L;
+
+    /**
+     * Nach Neustart, App-Update oder Zeitänderung: gespeicherte Zeiten erneut planen.
+     * War das Handy zur Weckzeit aus, klingelt es kurz danach noch; später wird der nächste Termin gestellt.
+     */
     static void restore(Context context) {
         SharedPreferences p = prefs(context);
-        long start = p.getLong("start", 0), end = p.getLong("end", 0);
-        if (end > System.currentTimeMillis()) schedule(context, start, end);
+        long start = p.getLong("start", 0), end = p.getLong("end", 0), now = System.currentTimeMillis();
+        if (end > now) schedule(context, start, end);
+        else repair(context, true);
+    }
+
+    /** Liegt die gestellte Weckzeit in der Vergangenheit, ohne dass es klingelt: Wecker wurde verpasst. */
+    static void repair(Context context, boolean ringIfRecent) {
+        long end = plannedEnd(context), now = System.currentTimeMillis();
+        if (end <= 0 || end > now || AlarmService.running() || AlarmSound.audible()) return;
+        AlarmLog.add(context, "Verpasst: " + AlarmLog.time(end), "Missed: " + AlarmLog.time(end));
+        if (ringIfRecent && now - end <= LATE_RING_MS) schedule(context, 0, now + 5_000L);
+        else followUp(context);
+    }
+
+    static boolean hasWeekly(Context context) {
+        return nextFromWeekly(context, System.currentTimeMillis()) != null;
+    }
+
+    /** Nur den nächsten Termin auslassen; ohne Wiederholung den Wecker ausschalten. */
+    static void skipNext(Context context) {
+        long[] next = nextFromWeekly(context, Math.max(plannedEnd(context), System.currentTimeMillis()) + 60_000L);
+        if (next == null) {
+            cancel(context);
+            return;
+        }
+        AlarmLog.add(context, "Nächster Termin übersprungen", "Next alarm skipped");
+        long[] after = nextFromWeekly(context, next[1] + 60_000L);
+        ringPrefs(context).edit().putLong("nextStart", after == null ? 0 : after[0])
+                .putLong("nextEnd", after == null ? 0 : after[1]).apply();
+        schedule(context, next[0], next[1]);
     }
 
     /** {"start":ms,"end":ms} oder leer, wenn nichts geplant ist. */

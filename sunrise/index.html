@@ -665,6 +665,9 @@
       align-items: center;
       gap: 10px;
     }
+    #time.off {
+      opacity: 0.45;
+    }
     #notice {
       font-size: 13px;
       text-align: center;
@@ -826,6 +829,23 @@
             ),
           ),
       fmt = (d) => d.toTimeString().slice(0, 5);
+    function until(end) {
+      const day = (x) => Math.round(new Date(x).setHours(12, 0, 0, 0) / 864e5),
+        gap = day(end) - day(Date.now()),
+        mins = Math.ceil((end - Date.now()) / 60000);
+      return (
+        (gap === 0
+          ? t('Heute', 'Today')
+          : gap === 1
+            ? t('Morgen', 'Tomorrow')
+            : week()[(end.getDay() + 6) % 7]) +
+        ' · in ' +
+        Math.floor(mins / 60) +
+        ' h ' +
+        (mins % 60) +
+        ' min'
+      );
+    }
     function next() {
       for (let n = 0; n < 8; n++) {
         let d = new Date();
@@ -841,20 +861,25 @@
     }
     function render() {
       const state = host.state();
+      if (state.native && state.end) follow();
       $('enabled').checked = !!state.end;
       $('armNow').textContent = state.resume
         ? t('Wecker fortsetzen', 'Resume alarm')
         : state.end
-          ? t('Wecker aktualisieren', 'Update alarm')
+          ? state.native
+            ? t('Wecker ist gestellt', 'Alarm is set')
+            : t('Wecker aktualisieren', 'Update alarm')
           : t('Wecker stellen', 'Set alarm');
       $('notice').textContent = state.end
-        ? t('Aktiv bis ', 'Armed for ') +
+        ? t('Gestellt: ', 'Set for ') +
           new Date(state.end).toLocaleString(s.en ? 'en-GB' : 'de-DE', {
             weekday: 'short',
             hour: '2-digit',
             minute: '2-digit',
-          })
+          }) +
+          (state.warning ? ' · ⚠ ' + state.warning : '')
         : state.message;
+      $('notice').onclick = state.warning ? () => host.diagnostics() : null;
       persist();
       $('profiles').innerHTML = names()
         .map(
@@ -883,12 +908,24 @@
       }
       put(
         'label',
-        on ? t('Geplante Weckzeit', 'Planned alarm') : t('Einmalig', 'Once'),
+        state.native
+          ? state.end
+            ? t('Wecker gestellt', 'Alarm set')
+            : t('Nicht gestellt', 'Not set')
+          : on
+            ? t('Geplante Weckzeit', 'Planned alarm')
+            : t('Einmalig', 'Once'),
       );
-      put('time', times[i] + ic('edit'));
+      const real = state.native && state.end ? new Date(state.end) : null;
+      $('time').classList.toggle('off', state.native && !state.end);
+      put('time', (real ? fmt(real) : times[i]) + ic('edit'));
       put(
         'until',
-        on
+        state.native && !state.end
+          ? t('Es klingelt nicht', 'No alarm will ring')
+          : real
+          ? until(real)
+          : on
           ? (n === 0
               ? t('Heute', 'Today')
               : n === 1
@@ -904,7 +941,10 @@
       put(
         'start',
         ic('rise') +
-          (s.light
+          (real && state.start && state.start < state.end
+            ? t('Licht beginnt um ', 'Light starts at ') +
+              fmt(new Date(state.start))
+            : s.light && !real
             ? t('Licht beginnt um ', 'Light starts at ') +
               fmt(new Date(+d - s.duration * 60000))
             : t('Licht aus', 'Light off')),
@@ -2010,9 +2050,19 @@
         days[j] = +$('check').checked;
         times[j] = v;
       }
-      $('enabled').checked = days.some(Boolean);
-      render();
+      const on = all || $('check').checked;
       panelEl.close();
+      if (!init.native) {
+        $('enabled').checked = days.some(Boolean);
+        render();
+      } else if (!all && !days.some(Boolean)) {
+        if (host.state().end) host.cancel();
+        synced = stable(draft());
+      } else if (on || host.state().end) {
+        /* Wie bei der Uhr-App: Zeit geändert heißt gestellt. */
+        live();
+      }
+      render();
     }
     function toggle(label, k) {
       return (
@@ -2381,17 +2431,45 @@
       }
       frame = requestAnimationFrame(draw);
     }
+    const draft = () =>
+      cloneData({ s, days, times, selected, randomDay, fav, active });
+    const stable = (v) =>
+      JSON.stringify(v, (k, x) =>
+        x && typeof x === 'object' && !Array.isArray(x)
+          ? Object.fromEntries(
+              Object.keys(x)
+                .sort()
+                .map((n) => [n, x[n]]),
+            )
+          : x,
+      );
+    /* Ein gestellter Wecker folgt jeder Änderung, ohne dass man ihn erneut stellen muss. */
+    let synced = stable(host.routine() || draft()),
+      syncTimer;
+    function flush() {
+      clearTimeout(syncTimer);
+      const now = draft();
+      if (stable(now) !== synced && host.sync(now)) synced = stable(now);
+    }
+    function follow() {
+      clearTimeout(syncTimer);
+      if (stable(draft()) !== synced)
+        syncTimer = setTimeout(() => {
+          flush();
+          render();
+        }, 400);
+    }
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) flush();
+    });
     function live() {
       if (host.state().resume) {
         host.resume();
         return;
       }
       silence();
-      host.arm(
-        JSON.parse(
-          JSON.stringify({ s, days, times, selected, randomDay, fav, active }),
-        ),
-      );
+      synced = stable(draft());
+      host.arm(draft());
     }
     window.SunriseUI = {
       render,
@@ -2441,6 +2519,7 @@
       },
     };
     window.addEventListener('pagehide', () => {
+      flush();
       demoEl.close();
       stop();
     });
