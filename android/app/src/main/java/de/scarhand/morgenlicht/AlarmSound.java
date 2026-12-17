@@ -39,6 +39,8 @@ final class AlarmSound {
 
     /** Lautstärke am Anfang des Sonnenaufgangs: 1 % der Ziel-Lautstärke (−40 dB), kaum hörbar. */
     static final double DAWN_FLOOR = 0.01;
+    /** Anfang des Wecktons ohne Sonnenaufgangs-Ton: 30 % der Ziel-Lautstärke, sofort deutlich hörbar. */
+    static final double RING_FLOOR = 0.3;
 
     /**
      * Gehörgerechte Kurve: Die Lautstärke steigt gleichmäßig in Dezibel, nicht in Rohwerten.
@@ -59,14 +61,20 @@ final class AlarmSound {
      * @param asset   Pfad unter assets/www (z. B. "sounds/meer.wav") oder "custom" für den eigenen Ton
      * @param target  Ziel-Lautstärke 0..1 (Regler in der App)
      * @param from    wird nicht mehr genutzt (früher Start-Lautstärke), bleibt für ältere Seiten
-     * @param repeat  nach dem Schlummern: in 60 Sekunden laut statt in 3 Minuten
+     * @param repeat  nach dem Schlummern: gleich lauter beginnen
      * @param preview Test: in 2 Sekunden auf 60 %
      */
     static synchronized boolean start(Context context, String asset, double target, double from, boolean repeat, boolean preview) {
         long now = System.currentTimeMillis();
         if (preview) return play(context, asset, target * 0.6, now, now + 2_000, 0.2);
-        if (repeat) return play(context, asset, target, now, now + 60_000, 0.05);
-        return play(context, asset, target, now, now + 180_000, 0.02);
+        // Sofort deutlich hörbar, nach 30 Sekunden volle Lautstärke
+        return play(context, asset, target, now, now + 30_000, repeat ? 0.5 : RING_FLOOR);
+    }
+
+    /** Weckton sofort in voller Lautstärke: löst den Sonnenaufgangs-Ton ab, der zur Weckzeit dort angekommen ist. */
+    static synchronized boolean startFull(Context context, String asset, double target) {
+        long now = System.currentTimeMillis();
+        return play(context, asset, target, now - 1_000, now, 1);
     }
 
     /**

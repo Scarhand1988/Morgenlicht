@@ -11,6 +11,9 @@ import android.content.Intent;
 public class BootReceiver extends BroadcastReceiver {
     @Override
     public void onReceive(Context context, Intent intent) {
+        String action = intent.getAction();
+        String name = action == null ? "?" : action.substring(action.lastIndexOf('.') + 1);
+        AlarmLog.add(context, "System: " + name, "System: " + name);
         AlarmScheduler.restore(context);
     }
 }

@@ -3,6 +3,10 @@
   'use strict';
   var KEY = 'morgenlicht-lang';
   var EN = {
+ "Für heute ausschalten": "Turn off for today",
+ "Für heute ausgeschaltet. Der nächste Termin ist gestellt.": "Turned off for today. The next alarm is set.",
+ "Weckprotokoll (neueste zuerst):": "Alarm log (newest first):",
+ "noch leer": "still empty",
  "Zurück zu Sunrise Clock": "Back to Sunrise Clock",
  "Kein Weckton ausgewählt.": "No alarm sound selected.",
  "Zusatzalarm nach Minuten: ": "Backup after minutes: ",

@@ -21,26 +21,30 @@ public class AlarmReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(Context context, Intent intent) {
-        // "Ausschalten" aus der Statusleiste: Wecker abmelden, Symbol verschwindet
+        // Knopf in der Statusleiste: nur den nächsten Termin auslassen (ohne Wiederholung: Wecker aus)
         if (AlarmScheduler.ACTION_OFF.equals(intent.getAction())) {
-            AlarmScheduler.cancel(context);
+            AlarmSound.stop();
+            AlarmScheduler.skipNext(context);
             return;
         }
         // Knöpfe in der Wecker-Benachrichtigung (funktionieren auch vor dem ersten Entsperren)
         if (AlarmService.ACTION_DISMISS.equals(intent.getAction())) {
             AlarmScheduler.ringPrefs(context).edit().putInt("autoSnoozes", 0).apply();
+            AlarmLog.add(context, "Beendet über die Benachrichtigung", "Dismissed from the notification");
             AlarmSound.stop();
             AlarmScheduler.followUp(context);
             return;
         }
         if (AlarmService.ACTION_SNOOZE.equals(intent.getAction())) {
             AlarmScheduler.ringPrefs(context).edit().putInt("autoSnoozes", 0).apply();
+            AlarmLog.add(context, "Schlummern über die Benachrichtigung", "Snoozed from the notification");
             AlarmSound.stop();
             AlarmScheduler.snooze(context);
             return;
         }
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
+        AlarmLog.add(context, "Android hat ausgelöst: " + name(phase, true), "Triggered by Android: " + name(phase, false));
         if ("guard".equals(phase)) {
             // Sicherheitsnetz 90 s nach der Weckzeit. Ausschalten, Schlummern und neues Stellen hätten
             // diesen Alarm abgemeldet – er kommt also nur an, wenn der Wecker nicht erledigt ist.
@@ -57,8 +61,9 @@ public class AlarmReceiver extends BroadcastReceiver {
             try {
                 AlarmService.start(context);
                 started = true;
-            } catch (RuntimeException ignored) {
+            } catch (RuntimeException e) {
                 // Falls Android den Dienst nicht erlaubt: wie bisher über die App
+                AlarmLog.add(context, "Weck-Dienst abgelehnt: " + e, "Alarm service refused: " + e);
             }
             if (started) {
                 if (AlarmScheduler.unlocked(context)) openApp(context, phase);
@@ -106,6 +111,12 @@ public class AlarmReceiver extends BroadcastReceiver {
 
         // Ist die App schon sichtbar oder darf sie starten, geht es ohne Umweg
         openApp(context, phase);
+    }
+
+    private static String name(String phase, boolean german) {
+        if ("light".equals(phase)) return german ? "Lichtbeginn" : "light start";
+        if ("guard".equals(phase)) return german ? "Sicherheits-Alarm" : "safety alarm";
+        return german ? "Weckzeit" : "alarm time";
     }
 
     private static void openApp(Context context, String phase) {

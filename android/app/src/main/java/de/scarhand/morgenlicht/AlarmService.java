@@ -43,6 +43,9 @@ public class AlarmService extends Service {
     private final Handler handler = new Handler(Looper.getMainLooper());
     private PowerManager.WakeLock wakeLock;
     private long watchUntil;
+    /** Dieser Dienst hat den Weckton selbst gestartet (nicht nur den Sonnenaufgangs-Ton der Seite vorgefunden). */
+    private boolean ringStarted;
+    private boolean timeoutExtended;
     private final Runnable watchdog = new Runnable() {
         @Override
         public void run() {
@@ -53,8 +56,16 @@ public class AlarmService extends Service {
             if (System.currentTimeMillis() < watchUntil) handler.postDelayed(this, WATCH_MS);
         }
     };
-    private final Runnable timeout = () -> {
-        if (pageAttached) return;
+    private final Runnable timeout = this::onTimeout;
+
+    private void onTimeout() {
+        // Die Seite schlummert nach derselben Zeit selbst. Reagiert sie nicht (eingefroren), übernimmt der Dienst.
+        if (pageAttached && !timeoutExtended) {
+            timeoutExtended = true;
+            handler.postDelayed(timeout, 30_000L);
+            return;
+        }
+        AlarmLog.add(this, "20 Minuten ohne Reaktion", "20 minutes without a reaction");
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
         int count = r.getInt("autoSnoozes", 0);
         AlarmSound.stop();
@@ -65,7 +76,7 @@ public class AlarmService extends Service {
             r.edit().putInt("autoSnoozes", 0).apply();
             AlarmScheduler.followUp(this);
         }
-    };
+    }
 
     static void start(Context context) {
         Intent intent = new Intent(context, AlarmService.class);
@@ -95,10 +106,15 @@ public class AlarmService extends Service {
             instance = this;
         }
         Notification notification = buildNotification();
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
-        } else {
-            startForeground(NOTIFICATION_ID, notification);
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK);
+            } else {
+                startForeground(NOTIFICATION_ID, notification);
+            }
+        } catch (RuntimeException e) {
+            // Den Ton trotzdem versuchen, statt abzustürzen
+            AlarmLog.add(this, "Vordergrund-Dienst abgelehnt: " + e, "Foreground service refused: " + e);
         }
 
         PowerManager power = getSystemService(PowerManager.class);
@@ -107,17 +123,22 @@ public class AlarmService extends Service {
             wakeLock.acquire(RING_MS + 60_000L);
         }
 
-        // Läuft schon ein hörbarer Ton (Sonnenaufgang der Seite), weiterlaufen lassen.
+        // Den Weckton immer selbst starten, auch wenn die Seite schon den Sonnenaufgangs-Ton spielt: Hat Android
+        // die Seite im Hintergrund stummgeschaltet, meldet der Player weiter "läuft", ohne dass etwas zu hören ist.
         // Ein lautloser Mix zählt zur Weckzeit nicht: Dann klingelt der gewählte Ton bzw. der Notfall-Ton.
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
-        if (!AlarmSound.audible()) {
+        if (!ringStarted || !AlarmSound.audible()) {
+            boolean dawn = AlarmSound.audible();
             String asset = r.getString("asset", "sounds/meer.wav");
             float volume = Math.max(MIN_RING_VOLUME, r.getFloat("volume", 0.8f));
-            boolean repeat = r.getInt("autoSnoozes", 0) > 0;
-            AlarmSound.start(this, asset, volume, 0, repeat, false);
+            if (dawn) AlarmSound.startFull(this, asset, volume);
+            else AlarmSound.start(this, asset, volume, 0, false, false);
             ensureAudible();
+            ringStarted = true;
+            logSound();
         }
         if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
+        timeoutExtended = false;
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, RING_MS);
         watchUntil = System.currentTimeMillis() + WATCH_SPAN_MS;
@@ -130,7 +151,18 @@ public class AlarmService extends Service {
     private void ensureAudible() {
         if (AlarmSound.audible()) return;
         float volume = Math.max(MIN_RING_VOLUME, AlarmScheduler.ringPrefs(this).getFloat("volume", 0.8f));
-        AlarmSound.startFallback(this, volume);
+        boolean ok = AlarmSound.startFallback(this, volume);
+        AlarmLog.add(this, ok ? "Notfall-Ton gestartet" : "Kein Ton ließ sich starten",
+                ok ? "Fallback sound started" : "No sound could be started");
+    }
+
+    private void logSound() {
+        android.media.AudioManager audio = getSystemService(android.media.AudioManager.class);
+        String level = audio == null ? "?" : audio.getStreamVolume(android.media.AudioManager.STREAM_ALARM)
+                + "/" + audio.getStreamMaxVolume(android.media.AudioManager.STREAM_ALARM);
+        boolean on = AlarmSound.audible();
+        AlarmLog.add(this, (on ? "Weckton läuft" : "Weckton läuft NICHT") + ", Wecker-Lautstärke " + level,
+                (on ? "Alarm sound playing" : "Alarm sound NOT playing") + ", alarm volume " + level);
     }
 
     private Notification buildNotification() {
