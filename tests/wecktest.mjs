@@ -188,7 +188,10 @@ try {
       await sleep(1000);
     }
   }
-  await check('App hat Eingabefokus', () => page('document.hasFocus()'), true);
+  // KEYCODE_BACK geht an das Android-Fenster, auch wenn kein HTML-Element fokussiert ist.
+  await check('App hat Eingabefokus', () =>
+    sh('dumpsys window').split('\n').some(line =>
+      line.includes('mCurrentFocus=') && line.includes(PKG) && line.includes('MainActivity')), true);
   sh('input keyevent KEYCODE_BACK');
   await check('Zurück schließt nur die Morgenroutine', panelOpen, false);
   await check('V6 bleibt sichtbar', () => page("document.getElementById('sunrise').getBoundingClientRect().width > 0"), true);
