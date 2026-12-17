@@ -100,7 +100,7 @@ async function check(name, read, want, seconds = 20) {
   const line = `${good ? 'OK    ' : 'FEHLER'} ${name}: ${JSON.stringify(value)}${good || typeof want === 'function' ? '' : ' statt ' + JSON.stringify(want)}`;
   console.log(line);
   report.push(line);
-  if (!good) { failed++; evidence(`fehler-${failed}`); }
+  if (!good) { failed++; evidence(`fehler-${failed}`); if (failed <= 2) explain(); }
   return good;
 }
 const alive = () => { try { return adb('get-state').trim() === 'device'; } catch { return false; } };
@@ -112,6 +112,16 @@ function evidence(name) {
   save('audio.txt', () => sh('dumpsys audio'));
   save('logcat.txt', () => adb('logcat', '-d', '-t', '3000'));
   save('weckprotokoll.txt', () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`));
+}
+/** Bei den ersten Fehlern steht im Protokoll gleich, was Android zum Wecker und zum Öffnen der App sagt */
+function explain() {
+  try {
+    const lines = adb('logcat', '-d', '-t', '6000').split('\n').filter((l) =>
+      /morgenlicht|full.?screen.?intent|\bFSI\b|VisualInterruption|NotificationInterrupt|BackgroundActivity|Background activity|BAL_/i.test(l));
+    console.log('  Android dazu:\n' + lines.slice(-40).map((l) => '  | ' + l.slice(0, 420)).join('\n'));
+    console.log('  | ' + sh(`appops get ${PKG} USE_FULL_SCREEN_INTENT`).trim().replace(/\n/g, ' '));
+    console.log('  | ' + sh('dumpsys power | grep -E "mWakefulness=|mHalInteractive"; dumpsys window policy | grep -iE "showing=|mIsShowing|secure="').trim().replace(/\n/g, ' '));
+  } catch (error) { console.log('  Protokoll nicht lesbar: ' + error.message); }
 }
 const title = (text) => { const line = `\n${++step}. ${text}`; console.log(line); report.push(line); };
 const lock = async () => { sh('input keyevent KEYCODE_HOME'); await sleep(1000); sh('input keyevent KEYCODE_SLEEP'); await sleep(2000); };
@@ -210,6 +220,7 @@ try {
   await sleep(10_000);
   await waitForBoot();
   await root();
+  sh('cmd alarm set-timezone Europe/Berlin'); // geht auf neueren Emulatoren beim Neustart verloren
   await check('Handy ist noch gesperrt (vor dem ersten Entsperren)', () => /RUNNING_LOCKED/.test(sh('dumpsys user')), true, 60);
   await check('Android kennt den Wecker noch', systemAlarm, '2027-01-15 05:04', 60);
   await setClock('2027-01-15 05:03:45');
