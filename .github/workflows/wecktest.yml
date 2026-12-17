@@ -14,6 +14,10 @@ jobs:
   wecktest:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [34, 35]
     steps:
       - uses: actions/checkout@v4
 
@@ -48,16 +52,17 @@ jobs:
           df -h
 
       - name: Wecker stellen und klingeln lassen
+        # Der Emulator startet schon am Testdatum (-rtc, UTC): Ein Zeitsprung um Wochen friert ihn ein.
         uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 35
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
           profile: pixel_7
           cores: 3
           ram-size: 3072M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan -qemu -rtc base=2027-01-12T18:50:00
           script: node tests/wecktest.mjs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Zustand des Testrechners
@@ -71,6 +76,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wecktest-ergebnis
+          name: wecktest-ergebnis-${{ matrix.api }}
           path: wecktest-ergebnis/
           if-no-files-found: ignore

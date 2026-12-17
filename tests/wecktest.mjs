@@ -150,6 +150,7 @@ sh('wm size 540x1200');
 sh('wm density 210');
 
 try {
+  console.log('Uhr beim Start: ' + sh('date').trim() + ', Android ' + sh('getprop ro.build.version.release').trim());
   title('Frisch installiert (Dienstag, 20:00)');
   await setClock('2027-01-12 20:00:00');
   sh(`am start -W -n ${PKG}/.MainActivity`);
