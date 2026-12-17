@@ -313,8 +313,8 @@ function nativeAlarmStart(opts) {
 function nativeDawnStart(run, start, mix) {
   if (!alarmNative || typeof alarmNative.startDawn !== 'function') return false;
   stopWebSound();
-  try { return !!alarmNative.startDawn(mix?.separateWake ? mix.dawnAsset : nativeAsset(run.end),
-    volume() * (mix?.separateWake ? 0.32 : 1), start, run.end); } catch { return false; }
+  try { return !!alarmNative.startDawn(mix?.stagedNature ? mix.dawnAsset : nativeAsset(run.end),
+    volume() * (mix?.stagedNature ? 0.32 : 1), start, run.end); } catch { return false; }
 }
 /**
  * Android-App: Ton, Lautstärke, Schlummerzeit, Vibration und den nächsten Wiederholungstermin ablegen.
@@ -340,14 +340,6 @@ function nativeRing() {
   if (!alarmNative || typeof alarmNative.ring !== 'function') return false;
   stopWebSound();
   try { return !!alarmNative.ring(); } catch { return false; }
-}
-function scheduleChime(pb, delay) {
-  if(routine)return;
-  const ac = context;
-  pb.timers.push(setTimeout(() => {
-    K.chime(ac, pb.master, ac.currentTime + 0.05);
-    pb.timers.push(setInterval(() => K.chime(ac, pb.master, ac.currentTime + 0.05), 6000));
-  }, delay));
 }
 /** Android-App: eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn spielen kann */
 async function syncCustomNative(info = customInfo, replace = false) {
@@ -398,7 +390,6 @@ function startPlayback(mode, opts = {}) {
     master.gain.cancelScheduledValues(now);
     master.gain.setValueAtTime(Math.max(0.0001, v * (opts.repeat ? 0.5 : 0.3)), now);
     master.gain.exponentialRampToValueAtTime(Math.max(0.0001, v), now + ramp);
-    scheduleChime(pb, ramp * 1000);
   }
   playback = pb;
   return pb;
@@ -489,7 +480,7 @@ function enterPhase(run, phase, now) {
 function startDawnWhenDue(run, now) {
   if (!run.dawnSound || run.dawnStarted || run.preview) return;
   const mix = run.dawnMix ??= activeMix(run.end);
-  const start = mix?.separateWake ? profilePlan.dawnStart(run.start, run.end) : run.start;
+  const start = mix?.stagedNature ? profilePlan.dawnStart(run.start, run.end) : run.start;
   if (now < start) return;
   run.dawnNative = nativeDawnStart(run, start, mix);
   if (run.dawnNative) run.dawnStarted = true;
@@ -498,7 +489,7 @@ function startDawnWhenDue(run, now) {
     startPlayback('dawn', {
       seconds: (run.end - now) / 1000,
       progress: (now - start) / (run.end - start),
-      scale: mix?.separateWake ? 0.32 : 1,
+      scale: mix?.stagedNature ? 0.32 : 1,
     });
   }
 }
@@ -510,11 +501,10 @@ function startRing(run, now) {
   if (!run.preview && nativeRing()) {
     // Der Weck-Dienst von Android klingelt, auch wenn die Seite verdeckt oder eingefroren ist
     run.nativeSound = true;
-  } else if (playback?.mode === 'dawn' && run.ringCount === 0 && !activeMix()?.separateWake) {
+  } else if (playback?.mode === 'dawn' && run.ringCount === 0 && !activeMix()?.stagedNature) {
     playback.mode = 'alarm';
     playback.master.gain.cancelScheduledValues(context.currentTime);
     playback.master.gain.setTargetAtTime(volume(), context.currentTime, 0.5);
-    scheduleChime(playback, 30000);
     run.nativeSound = false;
   } else {
     // Android-App: Weckton über den Wecker-Kanal, damit er auch bei lautlos klingelt
@@ -525,8 +515,13 @@ function startRing(run, now) {
   if(routine && !run.nativeSound && playback && activeMix().backup){
     playback.timers.push(setTimeout(()=>{
       if(currentRun===run && run.ringing && playback){
-        K.chime(context,playback.master,context.currentTime+.05);
-        playback.timers.push(setInterval(()=>K.chime(context,playback.master,context.currentTime+.05),6000));
+        // Kein Melodieton: den gewählten Naturklang sanft verstärken.
+        if (!activeMix().ringTracks.length) {
+          playback.voice.stop();
+          playback.voice = K.buildVoice(context, 'sea', playback.master, buffers, null);
+        }
+        playback.master.gain.cancelScheduledValues(context.currentTime);
+        playback.master.gain.setTargetAtTime(Math.min(1, volume() * 1.25), context.currentTime, 1.5);
       }
     },activeMix().backup*60000));
   }
@@ -932,7 +927,7 @@ function openConfirm() {
   if(pending){
     const mix=profilePlan.resolve(pending,p.end);
     if(!mix.tracks.length)notes.push(t('Kein Weckton ausgewählt.'));
-    if(mix.backup)notes.push(t('Zusatzalarm nach Minuten: ')+mix.backup);
+    if(mix.backup)notes.push(t('Naturton verstärken nach Minuten: ')+mix.backup);
   }
   if (p.shortened) notes.push(t('Bis zur Weckzeit ist weniger Zeit als der Lichtvorlauf – das Licht beginnt sofort und wird entsprechend schneller hell.'));
   if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSound ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
@@ -1116,7 +1111,14 @@ window.addEventListener('beforeunload', event => {
 
 /* ---------- Start ---------- */
 savedRun = loadSavedRun();
-if (alarmNative) { try { if (alarmNative.consumeLaunch()) window.morgenlichtAlarmLaunch(); } catch {} }
+if (alarmNative) {
+  try {
+    // Update: nur die Tonkonfiguration eines zukünftigen Alarms erneuern, den Termin nicht verschieben.
+    const plan = nativePlan();
+    if (routine && plan.end > Date.now()) nativeRingSetup(plan.end);
+    if (alarmNative.consumeLaunch()) window.morgenlichtAlarmLaunch();
+  } catch {}
+}
 resumeAvailable = !!(savedRun && !currentRun && !starting && !alarmNative);
 
 if ('indexedDB' in window) {

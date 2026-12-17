@@ -30,5 +30,8 @@ Die Stereo-Dateien unter `sunrise/` verwenden die oben aufgeführten lokalen Auf
 | 12.mp3 | Zauberwald mit Waldvögeln, leisem Wind und vereinzelten Fröschen |
 | 13.mp3 | Toskana mit Nachtigall, vereinzelten Waldvögeln und warmer Luftbewegung |
 | 14.mp3 | Über den Wolken mit erzeugtem Wind und entferntem Wasser |
-| 15.mp3 | Regen am Fenster mit der Fensterregenaufnahme und erzeugten Einzeltropfen |
-| 17.mp3 | Eigenständig erzeugte kurze Weckmelodie für Alpenmorgen und Regen am Fenster |
+| 15.mp3 | Schweden am See: Fensterregen mit dezentem Kaminfeuer aus [Fire Crackle.wav](https://commons.wikimedia.org/wiki/File:Fire_Crackle.wav), Dma62, CC0 (abgerufen 17.12.2026); EQ, Dynamikbearbeitung und überblendete Wiederholungen |
+
+Die Weckstufen und der Zusatzalarm nutzen ausschließlich Naturklänge. Die bisherigen eingebauten Melodiedateien wurden entfernt.
+
+Die Fotokulisse der schwedischen Seehütte (`sunrise/6.webp`) wurde mit Bildgenerierung erstellt.

@@ -207,8 +207,13 @@ try {
   await check('Profil Wochenende: Samstag 08:00', systemAlarm, '2027-01-16 08:00');
   await page(`${UI}.useProfile(0)`);
   await check('Profil Arbeit: wieder 05:04', systemAlarm, '2027-01-13 05:04');
-  await check('Alpenmorgen nutzt separaten Weckton', () =>
-    sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`).includes('sunrise/17.mp3'), true);
+  const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
+  await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
+  await page(`${UI}.setScene(6)`);
+  await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
+  await check('Szenenwechsel behält Weckzeit', systemAlarm, '2027-01-13 05:04');
+  await page(`${UI}.setScene(0)`);
+  await check('Alpenmorgen wieder aktiv', () => ringPrefsXml().includes('sunrise/10.mp3'), true);
 
   title('Nacht bei gesperrtem Handy, Sonnenaufgang 04:44');
   await lock();
