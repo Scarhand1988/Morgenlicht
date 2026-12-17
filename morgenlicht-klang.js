@@ -195,21 +195,6 @@
     return {stop() { alive = false; sources.forEach(s => { try { s.stop(); } catch {} }); }};
   }
 
-  /** Glockenton, der nach einigen Minuten Klingeln dazukommt */
-  function chime(ac, out, t) {
-    [784, 988, 1175].forEach((f, i) => {
-      const at = t + i * 0.32;
-      [[1, 0.22, 2.4], [2.76, 0.07, 1.2], [5.4, 0.03, 0.6]].forEach(([mult, amp, decay]) => {
-        const o = ac.createOscillator(), g = ac.createGain();
-        o.frequency.value = f * mult;
-        g.gain.setValueAtTime(0, at);
-        g.gain.linearRampToValueAtTime(amp, at + 0.008);
-        g.gain.exponentialRampToValueAtTime(0.0001, at + decay);
-        o.connect(g).connect(out); o.start(at); o.stop(at + decay + 0.05);
-      });
-    });
-  }
-
   /** Lautstärke am Anfang des Sonnenaufgangs: 1 % der Ziel-Lautstärke (−40 dB), kaum hörbar */
   const DAWN_FLOOR = 0.01;
 
@@ -223,5 +208,5 @@
     return Math.pow(floor, 1 - p);
   }
 
-  return {analyse, normalizeGain, crossfadeLoop, prepareCustom, makeBuffers, buildVoice, chime, riseCurve, DAWN_FLOOR};
+  return {analyse, normalizeGain, crossfadeLoop, prepareCustom, makeBuffers, buildVoice, riseCurve, DAWN_FLOOR};
 }));

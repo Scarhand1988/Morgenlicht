@@ -29,16 +29,17 @@ test('Szenen verwenden Naturtöne und Pure Light bleibt still', () => {
     'sunrise/12.mp3',
   );
 });
-test('Alpenmorgen und Fensterregen trennen Naturton und Klingelton', () => {
+test('Alpenmorgen und Fensterregen bleiben in beiden Weckstufen Naturtöne', () => {
   for (const [selected, nature] of [[0, 10], [6, 15]]) {
     const p = { ...profile(), selected };
     const plan = resolve(p, 0);
     assert.deepEqual(plan.tracks, [[`sunrise/${nature}.mp3`, 0.8]]);
-    assert.deepEqual(plan.ringTracks, [['sunrise/17.mp3', 1]]);
+    assert.deepEqual(plan.ringTracks, [[`sunrise/${nature}.mp3`, 1]]);
+    assert.equal(JSON.parse(plan.asset.slice(4)).stagedNature, true);
     assert.deepEqual(JSON.parse(plan.dawnAsset.slice(4)).tracks, plan.tracks);
     p.s.manual = true;
     p.s.mix = [[1, 80]];
-    assert.equal(resolve(p, 0).separateWake, false);
+    assert.equal(resolve(p, 0).stagedNature, false);
     assert.deepEqual(resolve(p, 0).ringTracks, [['sounds/regen.wav', 0.8]]);
   }
   assert.equal(dawnStart(0, 20 * 60_000), 15 * 60_000);
@@ -76,7 +77,7 @@ test('Alle lokalen Medien sind vorhanden und offline erfasst', () => {
   const sw = fs.readFileSync('morgenlicht-sw.js', 'utf8');
   for (const path of [
     ...paths.filter(Boolean),
-    'sunrise/backup.mp3',
+    'sunrise/6.webp',
     ...Array.from({ length: 5 }, (_, i) => 'sunrise/' + i + '.webp'),
   ]) {
     assert.ok(fs.statSync(path).size > 5000, path);
@@ -95,4 +96,17 @@ test('Android und Web öffnen ausschließlich die sichtbare V6-Oberfläche', () 
   for (const id of controller.matchAll(/\$\('([\w-]+)'\)/g)) {
     assert.ok(shell.includes('id="' + id[1] + '"'), id[1]);
   }
+});
+
+test('Kein eingebauter Melodieton und keine alte Wolkenkulisse beim Regen', () => {
+  const ui = fs.readFileSync('sunrise/index.html', 'utf8');
+  const controller = fs.readFileSync('morgenlicht.js', 'utf8');
+  const sw = fs.readFileSync('morgenlicht-sw.js', 'utf8');
+  const renderer = ui.slice(ui.indexOf('function rainWindow'), ui.indexOf('function alpine'));
+  assert.match(renderer, /cabinPhoto/);
+  assert.doesNotMatch(renderer, /images\[4\]/);
+  assert.doesNotMatch(controller + ui, /K\.chime|createOscillator|wakeTone/);
+  assert.doesNotMatch(sw, /sunrise\/(17|backup)\.mp3/);
+  assert.equal(fs.existsSync('sunrise/17.mp3'), false);
+  assert.equal(fs.existsSync('sunrise/backup.mp3'), false);
 });

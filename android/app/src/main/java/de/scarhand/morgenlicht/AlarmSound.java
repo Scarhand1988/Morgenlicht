@@ -101,7 +101,9 @@ final class AlarmSound {
     static synchronized boolean startFallback(Context context, double target) {
         long now = System.currentTimeMillis();
         double level = Math.max(0.4, Math.min(1, target));
-        if (play(context, "sounds/meer.wav", level, now, now + 30_000, 0.1) && audible()) return true;
+        for (String path : new String[]{"sounds/meer.wav", "sounds/regen.wav", "sounds/wald.wav"}) {
+            if (play(context, path, level, now, now + 30_000, 0.1) && audible()) return true;
+        }
         stopPlayer();
         try {
             android.net.Uri uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(context, android.media.RingtoneManager.TYPE_ALARM);
@@ -155,7 +157,14 @@ final class AlarmSound {
                     backup = new Runnable() {
                         public void run() {
                             synchronized (AlarmSound.class) {
-                                if (backup == this) play(context, "sunrise/backup.mp3", target, 0, 1, 1);
+                                if (backup != this) return;
+                                // Gleicher Naturklang, statt der bisherigen Zusatzmelodie.
+                                if (silent) {
+                                    play(context, "sounds/meer.wav", target, System.currentTimeMillis(), System.currentTimeMillis() + 30_000, 0.3);
+                                } else {
+                                    setLevels((float) Math.min(1, target * 1.25));
+                                }
+                                AlarmLog.add(context, "Naturton verstärkt", "Nature sound boosted");
                             }
                         }
                     };
@@ -225,6 +234,9 @@ final class AlarmSound {
     }
 
     private static void prepare(Context context, String asset, float weight) throws java.io.IOException {
+        // Kompatibilität mit bereits gestellten Weckern aus 1.0.20, die noch den entfernten Ton referenzieren.
+        if ("sunrise/17.mp3".equals(asset)) asset = "sunrise/10.mp3";
+        if ("sunrise/backup.mp3".equals(asset)) asset = "sounds/meer.wav";
         MediaPlayer mp = new MediaPlayer();
         tracks.add(mp);
         weights.add(weight);

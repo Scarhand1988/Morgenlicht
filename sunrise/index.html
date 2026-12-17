@@ -826,7 +826,7 @@
                 'Waldmorgen',
                 'Wiesenvögel',
                 'Höhenwind',
-                'Regen am Fenster',
+                'Regen & Kamin',
               ],
               [
                 'Stream & birds',
@@ -834,7 +834,7 @@
                 'Forest dawn',
                 'Meadow birds',
                 'High wind',
-                'Rain at the window',
+                'Rain & fireplace',
               ],
             ),
           ),
@@ -1282,7 +1282,7 @@
       for (let n of nodes)
         if (!n.mod)
           n.g.gain.setTargetAtTime(
-            ((v * s.volume) / 100) * n.weight,
+            Math.min(1, (v * s.volume) / 100) * n.weight,
             ctx.currentTime,
             0.045,
           );
@@ -1296,39 +1296,20 @@
         m.reduce((sum, [i, k]) => sum + (i === 9 ? 0 : k), 0),
       );
       m.forEach(([i, k]) => {
-        if (!k || i === 9) return;
+        if (!k || !sounds[i]) return;
         function out(src, weight, extra) {
           let g = ctx.createGain();
           g.gain.value = 0;
           src.connect(g).connect(ctx.destination);
           nodes.push({ g, weight: (weight * k) / total, ...extra });
         }
-        if (i === 16) {
-          for (let f of [660, 880]) {
-            let o = ctx.createOscillator(),
-              l = ctx.createOscillator(),
-              g = ctx.createGain(),
-              amp = ctx.createGain();
-            o.frequency.value = f;
-            l.frequency.value = 1.55;
-            g.gain.value = 0.5;
-            amp.gain.value = 0.48;
-            l.connect(amp).connect(g.gain);
-            o.connect(g);
-            l.start();
-            o.start();
-            out(g, 0.22, { osc: o });
-            nodes.push({ osc: l, g: amp, weight: 0, mod: true });
-          }
-        } else {
-          let audio = new Audio(sounds[i]);
-          audio.loop = true;
-          out(ctx.createMediaElementSource(audio), 1, { audio });
-          audio.play().catch(() => {
-            if (nodes.some((n) => n.audio === audio))
-              $('phase').textContent = t('Audio blockiert', 'Audio blocked');
-          });
-        }
+        let audio = new Audio(sounds[i]);
+        audio.loop = true;
+        out(ctx.createMediaElementSource(audio), 1, { audio });
+        audio.play().catch(() => {
+          if (nodes.some((n) => n.audio === audio))
+            $('phase').textContent = t('Audio blockiert', 'Audio blocked');
+        });
       });
       gain(v);
     }
@@ -1405,7 +1386,7 @@
             .join('') +
           '</div></details><details><summary>' +
           t('Tonquellen', 'Audio credits') +
-          '</summary><p>Wikimedia Commons · Morgenlicht · WAV</p><p>Sunrise Natur · Stereo · 66 s × 6</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Ocean_Waves_on_a_Tropical_Beach.ogg">Ocean Waves on a Tropical Beach.ogg</a> · Jarrod stanley (Beschreibung nennt J.D. Savanyu) · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg">Rain against the window.ogg</a> · cori · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Birds_forest.ogg">Birds forest.ogg</a> · nicht abgefragt, siehe Dateiseite · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg">Shallow small river with stony riverbed.ogg</a> · stephan · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Sanna_river_rapids.ogg">Sanna river rapids.ogg</a> · Jarrod stanley · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Nachtigall.ogg">Nachtigall.ogg</a> · Membeth · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Edible_frogs,_sounds._May._The_Village_of_Krzemienica,_%C5%81%C3%B3d%C5%BA_Voivodeship,_Poland.ogg">Edible frogs, sounds. May. The Village of Krzemienica, Łódź Voivodeship, Poland.ogg</a> · WrS.tm.pl · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg">Thunderstorm after hot summer day 17 minutes 01 of 04.ogg</a> · stephan · gemeinfrei</p><p>Wind · Sunrise Clock · Synthese</p></details>',
+          '</summary><p>Wikimedia Commons · Morgenlicht · WAV</p><p>Sunrise Natur · Stereo · 66 s × 6</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Ocean_Waves_on_a_Tropical_Beach.ogg">Ocean Waves on a Tropical Beach.ogg</a> · Jarrod stanley (Beschreibung nennt J.D. Savanyu) · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Rain_against_the_window.ogg">Rain against the window.ogg</a> · cori · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Birds_forest.ogg">Birds forest.ogg</a> · nicht abgefragt, siehe Dateiseite · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Shallow_small_river_with_stony_riverbed.ogg">Shallow small river with stony riverbed.ogg</a> · stephan · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Sanna_river_rapids.ogg">Sanna river rapids.ogg</a> · Jarrod stanley · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Nachtigall.ogg">Nachtigall.ogg</a> · Membeth · CC0</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Edible_frogs,_sounds._May._The_Village_of_Krzemienica,_%C5%81%C3%B3d%C5%BA_Voivodeship,_Poland.ogg">Edible frogs, sounds. May. The Village of Krzemienica, Łódź Voivodeship, Poland.ogg</a> · WrS.tm.pl · gemeinfrei</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Thunderstorm_after_hot_summer_day_17_minutes_01_of_04.ogg">Thunderstorm after hot summer day 17 minutes 01 of 04.ogg</a> · stephan · gemeinfrei</p><p>Wind · Sunrise Clock · Synthese</p><p><a target="_blank" rel="noopener" href="https://commons.wikimedia.org/wiki/File:Fire_Crackle.wav">Fire Crackle.wav</a> · Dma62 · CC0</p></details>',
       );
       $('volume').addEventListener('input', () => gain(level));
     }
@@ -1424,7 +1405,7 @@
       startAudio([[i, 80]], 1);
       persist();
     }
-    const images = [0, 1, 2, 3, 4]
+    const images = [0, 1, 2, 3, 4, 6]
         .map((n) => n + '.webp')
         .map((url) => {
           let i = new Image();
@@ -1435,7 +1416,7 @@
           i.src = url;
           return i;
         }),
-      photo = images[0];
+      photo = images[0], cabinPhoto = images[5];
     let clouds, mist;
     function vapor(fog) {
       const e = document.createElement('canvas');
@@ -1782,7 +1763,7 @@
       drift = 0;
     function paint(el, p, i = el.id === 'scene' ? playing : current()) {
       motion =
-        el.id === 'scene' &&
+        (el.id === 'scene' || el.id === 'morningCanvas') &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
           ? performance.now() / 12000
           : 0.5;
@@ -1799,6 +1780,7 @@
       else landscape(el, p, i);
     }
 
+    // Schwedische Seehütte: eigene Fotokulisse, sanft wachsendes Tageslicht.
     function rainWindow(el, p) {
       const w = el.clientWidth, h = el.clientHeight;
       if (!w || !h) return;
@@ -1808,41 +1790,59 @@
       }
       const c = el.getContext('2d');
       c.setTransform(2, 0, 0, 2, 0, 0);
-      c.fillStyle = '#0c1826';
+      c.fillStyle = '#080f19';
       c.fillRect(0, 0, w, h);
-      const clouds = images[4];
-      if (clouds.complete && clouds.naturalWidth) {
-        const scale = Math.max(w / clouds.width, h / clouds.height);
-        c.globalAlpha = 0.1 + 0.77 * p;
-        c.drawImage(clouds, (w - clouds.width * scale) / 2,
-          (h - clouds.height * scale) / 2, clouds.width * scale, clouds.height * scale);
-        c.globalAlpha = 1;
+      if (!cabinPhoto.complete || !cabinPhoto.naturalWidth) return;
+      const scale = Math.max(w / cabinPhoto.width, h / cabinPhoto.height);
+      const iw = cabinPhoto.width * scale, ih = cabinPhoto.height * scale;
+      // Rechts verankern: auch auf schmalen Smartphones bleiben Feuer und Boot im Bild.
+      const ox = w - iw, oy = (h - ih) * 0.54;
+      const rise = p * p * (3 - 2 * p);
+      c.globalAlpha = 0.19 + 0.81 * rise;
+      c.drawImage(cabinPhoto, ox, oy, iw, ih);
+      c.globalAlpha = 1;
+      // Bewegte Tropfen nur auf der echten Fensterscheibe, nicht auf Kamin oder Möbeln.
+      c.save();
+      c.beginPath();
+      for (const [j, xy] of [[0,[.06,0]],[1,[.82,.095]],[2,[.82,.73]],[3,[.06,.79]]]) {
+        const x = ox + xy[0] * iw, y = oy + xy[1] * ih;
+        if (j === 0) c.moveTo(x, y); else c.lineTo(x, y);
       }
-      const morning = c.createLinearGradient(0, 0, 0, h);
-      morning.addColorStop(0, '#11253b72');
-      morning.addColorStop(0.65, 'rgba(255,195,132,' + (0.32 * p ** 2) + ')');
-      morning.addColorStop(1, '#101925d9');
-      c.fillStyle = morning;
-      c.fillRect(0, 0, w, h);
-      for (let i = 1; i <= 86; i++) {
-        const x = ((i * 0.618034) % 1) * w;
-        const y = ((i * 0.414214 + motion * (0.015 + i % 4 * 0.01)) % 1) * h;
-        const r = 0.4 + (i % 7) * 0.21;
-        c.strokeStyle = 'rgba(184,216,236,' + (0.10 + 0.22 * p) + ')';
+      c.closePath();
+      c.clip();
+      const daylight = c.createLinearGradient(0, oy + ih*.28, 0, oy + ih*.74);
+      daylight.addColorStop(0, 'rgba(217,222,230,0)');
+      daylight.addColorStop(.52, 'rgba(255,215,169,' + (.13*rise*rise) + ')');
+      daylight.addColorStop(1, 'rgba(217,222,230,0)');
+      c.fillStyle = daylight; c.fillRect(0, 0, w, h);
+      for (let j = 1; j <= 38; j++) {
+        const x = ox + (.07 + ((j * .618034) % 1) * .74) * iw;
+        const y = oy + ((j * .414214 + motion * (.014 + j % 4 * .004)) % 1) * ih * .79;
+        const r = .32 + (j % 5) * .13;
+        c.strokeStyle = 'rgba(204,221,232,' + (.08 + .19 * rise) + ')';
+        c.lineWidth = r;
         c.beginPath();
-        c.moveTo(x, y - 4 * r);
-        c.quadraticCurveTo(x + r, y - r, x, y);
+        c.moveTo(x, y-r*5);
+        c.lineTo(x+r*.4, y);
         c.stroke();
-        c.fillStyle = 'rgba(224,236,243,' + (0.19 + 0.22 * p) + ')';
-        c.beginPath();
-        c.ellipse(x, y, r, r * 1.65, -0.07, 0, 2 * Math.PI);
-        c.fill();
       }
-      c.fillStyle = '#101a25d9';
-      c.fillRect(w * 0.68, 0, Math.max(3, w * 0.019), h);
-      c.fillRect(0, h * 0.88, w, h * 0.12);
-      c.fillStyle = 'rgba(214,157,110,' + (0.27 * p) + ')';
-      c.fillRect(0, h * 0.88, w, 2);
+      c.restore();
+      // Zarte, langsam wechselnde Reflexion des Kaminfeuers, keine schnellen Lichtblitze.
+      if ((el.id === 'scene' || el.id === 'morningCanvas') && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+        const glow = c.createRadialGradient(ox+iw*.965, oy+ih*.645, 0, ox+iw*.965, oy+ih*.645, iw*.19);
+        const flicker = .035 + .018 * Math.sin(motion * 19) + .008 * Math.sin(motion * 31);
+        glow.addColorStop(0, 'rgba(255,154,65,' + flicker + ')');
+        glow.addColorStop(1, 'rgba(255,154,65,0)');
+        c.fillStyle = glow;
+        c.fillRect(0, 0, w, h);
+      }
+      // Die Uhr bleibt über dem hellen Himmel gut lesbar.
+      const shade = c.createLinearGradient(0, 0, 0, h);
+      shade.addColorStop(0, '#08121f85');
+      shade.addColorStop(.33, '#08121f36');
+      shade.addColorStop(.62, '#08121f00');
+      shade.addColorStop(1, el.id === 'sky' ? '#101824' : '#08121f4a');
+      c.fillStyle = shade; c.fillRect(0, 0, w, h);
     }
 
     function alpine(el, p) {
@@ -2203,7 +2203,7 @@
           ) +
           '</button>' +
           range(
-            t('Zusatzalarm nach', 'Backup after'),
+            t('Naturton verstärken nach', 'Boost nature sound after'),
             'backup',
             0,
             15,
@@ -2211,8 +2211,8 @@
           ) +
           '<p>' +
           t(
-            '0 = aus. Im Test zählt 1 Minute als 1 Sekunde. Der Zusatzton ist auch bei Stille hörbar.',
-            '0 = off. In previews 1 minute takes 1 second. Backup sounds even on silent.',
+            '0 = aus. Im Test zählt 1 Minute als 1 Sekunde. Der Naturton wird verstärkt; bei Stille erklingt Meeresrauschen.',
+            '0 = off. In previews 1 minute takes 1 second. Nature sound increases; silence switches to ocean waves.',
           ) +
           '</p>' +
           range(
@@ -2341,8 +2341,8 @@
           ? s.bed * 60000
           : Math.max(1, +target - Date.now() - wait)
         : 12000;
-      const separateWake = !mode && audioPlan.staged(playing, s);
-      const wakeMix = [[audioPlan.wakeTone, 100]];
+      const stagedNature = !mode && audioPlan.staged(playing, s);
+      const wakeMix = stagedNature ? [[audioPlan.sceneTones[playing], 100]] : tracks;
       const dawnDuration = real
         ? Math.min(duration, target - audioPlan.dawnStart(+target - duration, +target))
         : duration * Math.min(1, 5 / s.duration);
@@ -2367,7 +2367,7 @@
       function ring() {
         stage = 'ring';
         start = Date.now();
-        if (separateWake) startAudio(wakeMix, 0.3);
+        if (stagedNature) startAudio(wakeMix, 0.3);
         else gain(1);
         ph.textContent = t('Guten Morgen', 'Good morning');
         backup = false;
@@ -2396,7 +2396,7 @@
           }
           stage = 'fade';
           start = Date.now();
-          if (backup || separateWake) startAudio(tracks, 0.55);
+          if (backup || stagedNature) startAudio(tracks, 0.55);
           ph.textContent =
             t('Dein Morgen · ', 'Your morning · ') + titles()[playing];
           f.innerHTML = '<p></p>' + endButton;
@@ -2442,7 +2442,7 @@
         if (stage === 'rise') {
           p = mode ? 1 - v : v;
           const dawn = Math.max(0, (dt - (duration - dawnDuration)) / dawnDuration);
-          gain(mode ? p * p : s.early && s.light ? (separateWake ? 0.32 * dawn ** 2 : p * p) : 0);
+          gain(mode ? p * p : s.early && s.light ? (stagedNature ? 0.32 * dawn ** 2 : p * p) : 0);
           ph.textContent = mode
             ? t('Abendruhe', 'Sunset')
             : (randomDay ? t('Heute Morgen in … ', 'This morning in … ') : '') +
@@ -2473,7 +2473,7 @@
           sim.textContent =
             Math.max(0, Math.ceil((5 * unit - dt) / 1000)) + ' s';
           if (dt >= 5 * unit) {
-            if (!separateWake) startAudio(tracks, 1);
+            if (!stagedNature) startAudio(tracks, 1);
             ring();
           }
         } else if (
@@ -2483,11 +2483,9 @@
           !backup
         ) {
           backup = true;
-          startAudio([[16, 100]], 1);
-          nodes.forEach((n) => {
-            if (!n.mod) n.g.gain.setTargetAtTime(0.32, ctx.currentTime, 0.5);
-          });
-          ph.textContent = t('Zusatzalarm', 'Backup tone');
+          if (nodes.length) gain(1.25);
+          else startAudio([[0, 100]], 1);
+          ph.textContent = t('Naturton verstärkt', 'Nature sound boosted');
         } else if (stage === 'fade') {
           let left = 1 - dt / (unit * s.linger);
           if (left <= 0) {
@@ -2504,7 +2502,7 @@
           'light',
           playing === 5 && p > 0.62 && s.brightness > 50,
         );
-        if (stage === 'ring' && separateWake && !backup)
+        if (stage === 'ring' && stagedNature && !backup)
           gain(0.3 ** (1 - Math.min(1, dt / (real ? 30000 : 4000))));
         paint(c, p);
         if (mode && p < 0.52) stars(c, Math.min(1, (0.52 - p) * 3));

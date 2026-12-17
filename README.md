@@ -60,8 +60,8 @@ In der Android-App gelten Änderungen sofort für den gestellten Wecker; eine ge
 Weckzeit stellt ihn. Anzeige und Schalter zeigen den Android-Systemalarm.
 Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
 
-Alle sechs Szenen sind offline enthalten. Pure Light beginnt ohne Szenenton.
-Ein eigener Mix, Vibration oder ein ausdrücklich eingestellter Zusatzalarm können
+Alle sieben Szenen sind offline enthalten, einschließlich der schwedischen Seehütte mit Regen und Kamin. Pure Light beginnt ohne Szenenton.
+Ein eigener Mix, Vibration oder eine ausdrücklich eingestellte Verstärkung des Naturtons können
 auch bei Pure Light aktiv sein. Unter „Morgenroutine“ findest du eigene
 Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung direkt in V6.
 „Speichern“ bestätigt das lokale Profil. Änderungen am aktiven Profil gelten

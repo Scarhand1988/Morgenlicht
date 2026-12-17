@@ -145,7 +145,7 @@ public class AlarmService extends Service {
         boolean dawn = AlarmSound.audible();
         String asset = r.getString("asset", "sounds/meer.wav");
         float volume = Math.max(MIN_RING_VOLUME, r.getFloat("volume", 0.8f));
-        if (dawn && !asset.contains("\"sunrise/17.mp3\"")) AlarmSound.startFull(this, asset, volume);
+        if (dawn && !asset.contains("\"stagedNature\":true") && !asset.contains("\"sunrise/17.mp3\"")) AlarmSound.startFull(this, asset, volume);
         else AlarmSound.start(this, asset, volume, 0, false, false);
         ensureAudible();
         ringStarted = true;

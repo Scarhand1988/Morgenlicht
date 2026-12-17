@@ -2,7 +2,6 @@
 (function (root) {
   const sceneTones = [10, 11, 12, 13, 14, 9, 15];
   const places = [0, 1, 2, 3, 4, 6];
-  const wakeTone = 17;
   const dawnLead = 5 * 60_000;
   function staged(scene, settings) {
     return (scene === 0 || scene === 6) &&
@@ -26,8 +25,6 @@
       'sunrise/8.mp3',
       null,
       ...[10, 11, 12, 13, 14, 15].map((n) => 'sunrise/' + n + '.mp3'),
-      null,
-      'sunrise/17.mp3',
     ]);
   function schedule(data) {
     const days = [],
@@ -76,20 +73,20 @@
     );
     const tracks = mix.map(([i, k]) => [paths[i], k / total]);
     const backup = s.volume > 0 ? s.backup : 0;
-    const separateWake = staged(scene, s) && tracks.length > 0;
-    const ringTracks = separateWake ? [[paths[wakeTone], 1]] : tracks;
+    const stagedNature = staged(scene, s) && tracks.length > 0;
+    const ringTracks = stagedNature ? [[tracks[0][0], 1]] : tracks;
     return {
       scene,
-      separateWake,
+      stagedNature,
       ringTracks,
-      dawnAsset: 'mix:' + JSON.stringify({ tracks, backup: separateWake ? 0 : backup }),
+      dawnAsset: 'mix:' + JSON.stringify({ tracks, backup: stagedNature ? 0 : backup }),
       tracks,
       mix,
       backup,
-      asset: 'mix:' + JSON.stringify({ tracks: ringTracks, backup }),
+      asset: 'mix:' + JSON.stringify({ tracks: ringTracks, backup, stagedNature }),
     };
   }
-  const api = { schedule, resolve, paths, sceneTones, places, wakeTone, staged, dawnStart };
+  const api = { schedule, resolve, paths, sceneTones, places, staged, dawnStart };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);
