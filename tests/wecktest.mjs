@@ -140,6 +140,8 @@ adb('install', '-r', APK);
 const uid = /(?:userId|appId)=(\d+)/.exec(sh(`dumpsys package ${PKG}`))[1];
 sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
 sh(`appops set --uid ${PKG} USE_FULL_SCREEN_INTENT allow`);
+// Sonst verliert adb nach einem Zeitsprung von mehr als 7 Tagen seine Freigabe
+sh('settings put global adb_allowed_connection_time 0');
 sh('settings put global auto_time 0');
 sh('settings put global auto_time_zone 0');
 sh('cmd alarm set-timezone Europe/Berlin');
@@ -219,6 +221,9 @@ try {
   const line = 'FEHLER Abbruch: ' + (error.stack || error);
   console.log(line);
   report.push(line);
+  const tool = (...a) => { try { return execFileSync(a[0], a.slice(1), { encoding: 'utf8', timeout: 20_000 }); } catch (e) { return String(e.message); } };
+  console.log('Geräte: ' + tool('adb', 'devices', '-l') + 'Emulator-Prozess: ' + tool('pgrep', '-a', 'qemu').slice(0, 200));
+  if (alive()) console.log(tool('adb', 'logcat', '-d', '-t', '400', '*:W').slice(-12_000));
   if (!alive()) console.log('Emulator ist nicht mehr erreichbar: Lauf wiederholen, die App wurde nicht zu Ende geprüft.');
   evidence('abbruch');
 }
