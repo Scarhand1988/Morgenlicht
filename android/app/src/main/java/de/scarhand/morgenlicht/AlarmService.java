@@ -51,8 +51,9 @@ public class AlarmService extends Service {
         public void run() {
             synchronized (AlarmService.class) {
                 if (instance != AlarmService.this) return;
+                // Unter der Sperre: "Ausschalten" kommt erst danach zum Zug und beendet dann auch diesen Ton
+                ensureAudible();
             }
-            ensureAudible();
             if (System.currentTimeMillis() < watchUntil) handler.postDelayed(this, WATCH_MS);
         }
     };
@@ -127,15 +128,8 @@ public class AlarmService extends Service {
         // die Seite im Hintergrund stummgeschaltet, meldet der Player weiter "läuft", ohne dass etwas zu hören ist.
         // Ein lautloser Mix zählt zur Weckzeit nicht: Dann klingelt der gewählte Ton bzw. der Notfall-Ton.
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
-        if (!ringStarted || !AlarmSound.audible()) {
-            boolean dawn = AlarmSound.audible();
-            String asset = r.getString("asset", "sounds/meer.wav");
-            float volume = Math.max(MIN_RING_VOLUME, r.getFloat("volume", 0.8f));
-            if (dawn) AlarmSound.startFull(this, asset, volume);
-            else AlarmSound.start(this, asset, volume, 0, false, false);
-            ensureAudible();
-            ringStarted = true;
-            logSound();
+        synchronized (AlarmService.class) {
+            if (instance == this && (!ringStarted || !AlarmSound.audible())) startRing(r);
         }
         if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
         timeoutExtended = false;
@@ -145,6 +139,17 @@ public class AlarmService extends Service {
         handler.removeCallbacks(watchdog);
         handler.postDelayed(watchdog, WATCH_MS);
         return START_NOT_STICKY;
+    }
+
+    private void startRing(SharedPreferences r) {
+        boolean dawn = AlarmSound.audible();
+        String asset = r.getString("asset", "sounds/meer.wav");
+        float volume = Math.max(MIN_RING_VOLUME, r.getFloat("volume", 0.8f));
+        if (dawn) AlarmSound.startFull(this, asset, volume);
+        else AlarmSound.start(this, asset, volume, 0, false, false);
+        ensureAudible();
+        ringStarted = true;
+        logSound();
     }
 
     /** Kein hörbarer Ton? Dann Notfall-Ton (Meer, sonst Android-Weckerton). */
