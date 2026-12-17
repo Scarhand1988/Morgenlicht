@@ -1,5 +1,6 @@
 Morgenlicht.vorher.html
 node_modules/
+wecktest-ergebnis/
 
 # Signaturschlüssel nie ins Repo
 *.keystore

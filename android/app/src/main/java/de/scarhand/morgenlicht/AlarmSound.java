@@ -206,8 +206,10 @@ final class AlarmSound {
 
     /** Ton aus; klingelt gerade der Wecker ohne Seite, endet auch dieser Dienst. */
     static void stop() {
-        stopPlayer();
+        // Erst den Dienst abmelden, dann den Ton beenden: Sonst hält dessen Wächter die Stille für einen Ausfall
+        // und startet den Ton neu.
         AlarmService.soundStopped();
+        stopPlayer();
     }
 
     private static synchronized void stopPlayer() {
