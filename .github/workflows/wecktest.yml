@@ -17,19 +17,9 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - { api: 34, stand: neu }
-          - { api: 36, stand: neu }
-          - { api: 34, stand: alt }
+        api: [34, 36] # Android 14 und 16
     steps:
       - uses: actions/checkout@v4
-
-      # GEGENPROBE, nur vorübergehend: App-Stand 1.0.16 mit dem alten Fehler
-      - name: Alte App einsetzen
-        if: matrix.stand == 'alt'
-        run: |
-          git fetch --depth=1 origin 5e0524a1c167017ab871d7cc03a5bfe211307d65
-          git restore --source=FETCH_HEAD -- android sunrise morgenlicht.js morgenlicht-i18n.js morgenlicht-sw.js
 
       - uses: actions/setup-node@v4
         with:
@@ -62,6 +52,7 @@ jobs:
           df -h
 
       - name: Wecker stellen und klingeln lassen
+        # -gpu software: Mit swiftshader_indirect friert der Emulator ab Android 15 ein, sobald die App offen ist.
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: ${{ matrix.api }}
@@ -71,7 +62,7 @@ jobs:
           cores: 3
           ram-size: 3072M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan
+          emulator-options: -no-window -gpu software -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none
           script: node tests/wecktest.mjs android/app/build/outputs/apk/debug/app-debug.apk
 
       - name: Zustand des Testrechners
@@ -85,6 +76,6 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: wecktest-ergebnis-${{ matrix.api }}-${{ matrix.stand }}
+          name: wecktest-ergebnis-${{ matrix.api }}
           path: wecktest-ergebnis/
           if-no-files-found: ignore
