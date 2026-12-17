@@ -89,7 +89,10 @@ async function check(name, read, want, seconds = 20) {
   const until = Date.now() + seconds * 1000;
   let value;
   for (;;) {
-    try { value = await read(); } catch (error) { value = 'Fehler: ' + error.message; }
+    try { value = await read(); } catch (error) {
+      if (!alive()) throw new Error('Emulator ist abgestürzt (kein Fehler der App)');
+      value = 'Fehler: ' + error.message;
+    }
     if (ok(value) || Date.now() >= until) break;
     await sleep(1000);
   }
@@ -100,7 +103,9 @@ async function check(name, read, want, seconds = 20) {
   if (!good) { failed++; evidence(`fehler-${failed}`); }
   return good;
 }
+const alive = () => { try { return adb('get-state').trim() === 'device'; } catch { return false; } };
 function evidence(name) {
+  if (!alive()) return;
   const save = (file, read) => { try { writeFileSync(`${OUT}/${name}-${file}`, read()); } catch {} };
   save('bild.png', () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 30_000 }));
   save('alarm.txt', () => sh('dumpsys alarm'));
@@ -138,6 +143,9 @@ sh(`appops set --uid ${PKG} USE_FULL_SCREEN_INTENT allow`);
 sh('settings put global auto_time 0');
 sh('settings put global auto_time_zone 0');
 sh('cmd alarm set-timezone Europe/Berlin');
+// Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
+sh('wm size 540x1200');
+sh('wm density 210');
 
 try {
   title('Frisch installiert (Dienstag, 20:00)');
@@ -211,9 +219,13 @@ try {
   const line = 'FEHLER Abbruch: ' + (error.stack || error);
   console.log(line);
   report.push(line);
+  if (!alive()) console.log('Emulator ist nicht mehr erreichbar: Lauf wiederholen, die App wurde nicht zu Ende geprüft.');
   evidence('abbruch');
 }
 evidence('ende');
+if (alive()) {
+  try { console.log('\nWeckprotokoll der App:\n' + sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`)); } catch {}
+}
 const result = failed ? `\nWecktest NICHT bestanden (${failed} Fehler)` : '\nWecktest bestanden';
 console.log(result);
 writeFileSync(`${OUT}/bericht.txt`, report.join('\n') + result + '\n');

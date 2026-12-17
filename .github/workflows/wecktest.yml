@@ -54,11 +54,18 @@ jobs:
           arch: x86_64
           target: google_apis
           profile: pixel_7
-          cores: 4
-          ram-size: 4096M
+          cores: 3
+          ram-size: 3072M
           disk-size: 4096M
-          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim -no-metrics -camera-back none -feature -Vulkan
           script: node tests/wecktest.mjs android/app/build/outputs/apk/debug/app-debug.apk
+
+      - name: Zustand des Testrechners
+        if: failure()
+        run: |
+          free -m
+          df -h
+          sudo dmesg | tail -30
 
       - name: Ergebnis ablegen
         if: always()
