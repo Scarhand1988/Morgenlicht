@@ -1,8 +1,8 @@
 # Sunrise Clock (Morgenlicht)
 
-A light alarm clock: before the alarm time your screen slowly turns from dark red to warm light, then a nature sound wakes you gently. Works as a web app and as an Android app. The interface is available in **English and German** (follows your phone language, or choose under *More settings → Language*).
+A light alarm clock: before the alarm time your screen slowly turns from dark red to warm light, then a nature sound wakes you gently. Works as a web app and as an Android app. The interface is available in **English and German** (follows your phone language, or choose under *Morning routine → Language*).
 
-Sunrise Clock ist ein Lichtwecker: Vor der Weckzeit wird das Display langsam von Dunkelrot zu warmem Licht, danach weckt ein Naturton. Die Oberfläche gibt es auf **Deutsch und Englisch** (folgt der Handysprache oder unter *Weitere Einstellungen → Sprache*).
+Sunrise Clock ist ein Lichtwecker: Vor der Weckzeit wird das Display langsam von Dunkelrot zu warmem Licht, danach weckt ein Naturton. Die Oberfläche gibt es auf **Deutsch und Englisch** (folgt der Handysprache oder unter *Morgenroutine → Sprache*).
 
 ## Install / Installieren
 
@@ -62,9 +62,10 @@ Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
 
 Alle sechs Szenen sind offline enthalten. Pure Light beginnt ohne Szenenton.
 Ein eigener Mix, Vibration oder ein ausdrücklich eingestellter Zusatzalarm können
-auch bei Pure Light aktiv sein. Die klassische Ansicht unter „Weitere Einstellungen“
-enthält eigene Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung.
-Beim Stellen in der klassischen Ansicht gilt deren einzelner Weckton.
+auch bei Pure Light aktiv sein. Unter „Morgenroutine“ findest du eigene
+Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung direkt in V6.
+„Speichern“ bestätigt das lokale Profil. Änderungen am aktiven Profil gelten
+weiterhin sofort für einen bereits gestellten Android-Wecker.
 Der sanfte Ausklang nach „Aufstehen“ läuft in der geöffneten Oberfläche über die Medienlautstärke.
 
 ### Medien

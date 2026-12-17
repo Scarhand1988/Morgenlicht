@@ -73,6 +73,7 @@ public class MainActivity extends Activity {
             + "}catch(e){}})();";
 
     private WebView web;
+    private boolean backInProgress;
     private WebViewAssetLoader loader;
     private ValueCallback<Uri[]> fileCallback;
     /** Die App wurde vom Wecker geöffnet und die Seite soll Licht und Ton starten. */
@@ -89,7 +90,11 @@ public class MainActivity extends Activity {
                 .build();
 
         web = new WebView(this);
-        web.setBackgroundColor(0xFF19202B);
+        if (Build.VERSION.SDK_INT >= 33) {
+            getOnBackInvokedDispatcher().registerOnBackInvokedCallback(
+                    android.window.OnBackInvokedDispatcher.PRIORITY_DEFAULT, this::handleBack);
+        }
+        web.setBackgroundColor(0xFF101824);
         setContentView(web);
 
         WebSettings settings = web.getSettings();
@@ -188,12 +193,20 @@ public class MainActivity extends Activity {
     @Override
     @SuppressWarnings("deprecation")
     public void onBackPressed() {
+        handleBack();
+    }
+
+    private void handleBack() {
+        if (web == null || backInProgress || isFinishing()) return;
+        backInProgress = true;
         web.evaluateJavascript(
-                "(function(){var s=document.getElementById('stage');return !!(s&&!s.hidden);})()",
+                "(function(){var s=document.getElementById('stage');"
+                        + "if(s&&!s.hidden)return true;"
+                        + "return typeof window.morgenlichtBack==='function' && window.morgenlichtBack();})()",
                 value -> {
-                    if ("true".equals(value)) return;
-                    if (web.canGoBack()) web.goBack();
-                    else finish();
+                    backInProgress = false;
+                    if (isFinishing() || isDestroyed() || "true".equals(value)) return;
+                    moveTaskToBack(true);
                 });
     }
 

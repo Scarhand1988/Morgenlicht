@@ -689,6 +689,12 @@
         margin-top: 0;
       }
     }
+    #feedback {
+      position: fixed; bottom: max(24px,env(safe-area-inset-bottom)); left: 50%;
+      transform: translateX(-50%); width: max-content; max-width: 90%;
+      padding: 14px 20px; color: #141d2a; background: #ffdbb9; border-radius: 22px;
+      z-index: 20; pointer-events: none;
+    }
   </style>
   <main>
     <header>
@@ -749,6 +755,7 @@
       </button>
     </nav>
   </main>
+  <output id="feedback" role="status" hidden></output>
   <dialog id="panel"></dialog>
   <dialog id="demo">
     <canvas id="scene"></canvas
@@ -1139,7 +1146,9 @@
         localStorage.sunrise6 = JSON.stringify({ profiles, active, library });
       } catch {
         $('label').title = 'Session only';
+        return false;
       }
+      return true;
     }
     function useProfile(i) {
       persist();
@@ -1168,6 +1177,7 @@
     }
     function setScene(i) {
       randomDay = false;
+      s.custom = false;
       selected = (i + 6) % 6;
       if (!s.manual) {
         s.mix = [
@@ -1266,6 +1276,7 @@
       audition = false;
     const labels = tones;
     function mixName() {
+      if (s.custom) return t('Eigener Weckton','Custom alarm');
       return s.shuffle
         ? t('Zufall aus ♥', 'Shuffle ♥')
         : s.mix
@@ -1342,6 +1353,7 @@
       audition = true;
     }
     function changeMix(j, k, v) {
+      s.custom = false;
       s.manual = true;
       s.mix[j][k] = +v;
       s.shuffle = false;
@@ -1358,7 +1370,7 @@
             'All sounds work with every scene, including Pure Light.',
           ) +
           '</p>' +
-          '<button class="choice" onclick="s.manual=false;setScene(selected);sound()">' +
+          '<button class="choice" onclick="s.custom=false;s.manual=false;setScene(selected);sound()">' +
           t('Passenden Szenenton verwenden', 'Use scene sound') +
           '</button>' +
           s.mix
@@ -1384,7 +1396,7 @@
           library
             .map(
               (m, i) =>
-                `<button class="row" onclick="s.manual=true;s.mix=cloneData(library[${i}]);s.shuffle=false;testMix();render();sound()">♥ ${
+                `<button class="row" onclick="s.custom=false;s.manual=true;s.mix=cloneData(library[${i}]);s.shuffle=false;testMix();render();sound()">♥ ${
                   m
                     .filter((x) => x[1])
                     .map((x) => labels()[x[0]])
@@ -1992,7 +2004,24 @@
         [1, '#101824'],
       ]);
     }
-    function sheet(title, body, save = 'panelEl.close()') {
+    let feedbackTimer;
+    function notify(text) {
+      const out = $('feedback');
+      (panelEl.open ? panelEl : document.body).append(out);
+      out.textContent = text;
+      out.hidden = false;
+      clearTimeout(feedbackTimer);
+      feedbackTimer = setTimeout(() => { out.hidden = true; }, 2500);
+    }
+    function saveProfile() {
+      const ok = persist();
+      panelEl.close();
+      notify(ok ? t('Profil gespeichert', 'Profile saved')
+                : t('Speichern fehlgeschlagen', 'Save failed'));
+    }
+    function sheet(title, body, save = 'saveProfile()') {
+      document.body.append($('feedback'));
+      $('feedback').hidden = true;
       panelEl.innerHTML =
         '<h2>' +
         title +
@@ -2001,7 +2030,7 @@
         '<button class="cta" onclick="' +
         save +
         '">' +
-        t('Fertig', 'Done') +
+        (save.startsWith('saveTime') && init.native ? t('Weckzeit übernehmen', 'Apply alarm time') : t('Speichern', 'Save')) +
         '</button>';
       if (!panelEl.open) panelEl.showModal();
       panelEl.scrollTop = 0;
@@ -2111,6 +2140,22 @@
           '</button>',
       );
     }
+    function extraControls() {
+      const x = host.extras();
+      const check = (key, label) =>
+        `<label class="row">${label}<input type="checkbox" ${x[key] ? 'checked' : ''}
+          onchange="host.change('${key}',this.checked)"></label>`;
+      return `<label class="row">${t('Schlummerdauer','Snooze')}
+        <select onchange="host.change('snooze',this.value)">
+        ${[5,9,10,15].map(m => `<option value="${m}" ${+x.snooze === m ? 'selected' : ''}>${m} min</option>`).join('')}
+        </select></label>` +
+        (x.canVibrate ? check('vibrate', t('Vibration','Vibration')) : '') +
+        (x.calendar ? check('agendaOn', t('Termine am Morgen','Morning agenda')) : '') +
+        (x.custom ? toggle(t('Eigener Weckton statt Mix','Custom alarm instead of mix'), 'custom') : '') +
+        '<button class="choice" onclick="host.pickAudio()">' +
+        t('Eigene Audiodatei wählen','Choose audio file') + '</button>' +
+        (x.install ? '<button class="choice" onclick="host.install()">' + t('App installieren','Install app') + '</button>' : '');
+    }
     function settings() {
       sheet(
         t('Morgenroutine', 'Morning routine'),
@@ -2151,12 +2196,9 @@
           t('Sprache', 'Language') +
           '<select onchange="host.language(this.selectedIndex)"><option>Deutsch</option><option ' +
           (s.en ? 'selected' : '') +
-          '>English</option></select></label><button class="choice" onclick="host.classic()">' +
-          t(
-            'Weitere Einstellungen · Eigener Ton',
-            'More settings · Custom audio',
-          ) +
-          '</button><button class="choice" onclick="host.diagnostics()">' +
+          '>English</option></select></label>' +
+          extraControls() +
+          '<button class="choice" onclick="host.diagnostics()">' +
           t('Gerät prüfen', 'Device check') +
           '</button>' +
           (init.native
@@ -2473,6 +2515,18 @@
     }
     window.SunriseUI = {
       render,
+      notify,
+      customReady() {
+        s.custom = true;
+        render();
+        settings();
+        notify(t('Eigener Weckton gespeichert', 'Custom alarm saved'));
+      },
+      back() {
+        if (!demoEl.open && !panelEl.open) return false;
+        this.interrupt();
+        return true;
+      },
       interrupt() {
         if (demoEl.open) demoEl.close();
         if (panelEl.open) panelEl.close();

@@ -7,34 +7,18 @@ Z.setLanguage(LANG.lang);
 const K = window.MorgenlichtKlang;
 const $ = id => document.getElementById(id);
 
-const settingsEl = $('settings');
-const wake = $('wake');
-const clockBtn = $('clockBtn');
-const duration = $('duration');
+// Alarmzustand unabhängig vom sichtbaren V6-Profil. Alte Speicherwerte bleiben lesbar.
+let wake = '07:00', duration = '30', volumeValue = 70, brightnessValue = 100;
+let lightOn = true, clockOn = true, agendaOn = false, dawnSound = true, brightnessOn = true;
+let snooze = '9', sleep = '0', scene = 'flat', vibrate = true, sleepSound = true;
+let message = '', resumeAvailable = false;
 const stage = $('stage');
-const status = $('status');
-const listen = $('listen');
-const volumeEl = $('volume');
-const snoozeSel = $('snooze');
-const vibrateEl = $('vibrate');
-const brightnessEl = $('brightness');
-const lightOnEl = $('lightOn');
-const clockOnEl = $('clockOn');
-const agendaOnEl = $('agendaOn');
-const dawnSoundEl = $('dawnSound');
 const alarmNative = window.MorgenlichtAlarm || null; // Systemalarm, nur in der Android-App vorhanden
 const calendar = window.MorgenlichtKalender || null; // nur in der Android-App vorhanden
-const brightnessOnEl = $('brightnessOn');
-const sceneSel = $('scene');
-const sleepSel = $('sleep');
-const sleepSoundEl = $('sleepSound');
 const customFile = $('customFile');
 const confirmDlg = $('confirm');
-const timeDlg = $('timeDlg');
 const flashDlg = $('flashDlg');
 const diagDlg = $('diagDlg');
-const soundButtons = [...document.querySelectorAll('[data-sound]')];
-const dayButtons = [...document.querySelectorAll('[data-day]')];
 const fmtTime = new Intl.DateTimeFormat(LANG.locale, {hour:'2-digit', minute:'2-digit'});
 const fmtDate = new Intl.DateTimeFormat(LANG.locale, {weekday:'long', day:'numeric', month:'long'});
 const canVibrate = typeof navigator.vibrate === 'function';
@@ -52,7 +36,6 @@ const END_COLOR = [255, 245, 196];
 let selected = 'sea';
 let days = [];
 let dayTimes = {}; // eigene Weckzeit je Wochentag (0 = Sonntag), leer = Standardzeit
-const dayTimeInputs = [...document.querySelectorAll('[data-daytime]')];
 let context, buffers;
 let customInfo = null, customBuffer = null;
 let playback = null, sampleTimer, vibTimer;
@@ -64,30 +47,29 @@ let installEvent = null;
 let diagText = '';
 
 /* ---------- Einstellungen ---------- */
-const hasOption = (select, value) => [...select.options].some(option => option.value === value);
 try {
   const s = JSON.parse(localStorage.getItem(SET_KEY) || '{}');
-  if (Z.parseTime(s.wake)) wake.value = s.wake;
-  if ([10, 15, 20, 25, 30].includes(Number(s.duration))) duration.value = String(s.duration);
+  if (Z.parseTime(s.wake)) wake = s.wake;
+  if ([10, 15, 20, 25, 30].includes(Number(s.duration))) duration = String(s.duration);
   if (SOUNDS.includes(s.selected)) selected = s.selected;
   if (s.dayTimes && typeof s.dayTimes === 'object') dayTimes = Object.fromEntries(Object.entries(s.dayTimes).filter(([d, t]) => d >= 0 && d <= 6 && Z.parseTime(t)));
   if (Array.isArray(s.days)) days = [...new Set(s.days.filter(d => Number.isInteger(d) && d >= 0 && d <= 6))];
-  if (Number(s.volume) >= 10 && Number(s.volume) <= 100) volumeEl.value = String(s.volume);
-  if (hasOption(snoozeSel, s.snooze)) snoozeSel.value = s.snooze;
-  if (hasOption(sleepSel, s.sleep)) sleepSel.value = s.sleep;
-  if (hasOption(sceneSel, s.scene)) sceneSel.value = s.scene;
-  if (Number(s.brightness) >= 10 && Number(s.brightness) <= 100) brightnessEl.value = String(s.brightness);
-  if (typeof s.lightOn === 'boolean') lightOnEl.checked = s.lightOn;
-  if (typeof s.brightnessOn === 'boolean') brightnessOnEl.checked = s.brightnessOn;
-  if (typeof s.clockOn === 'boolean') clockOnEl.checked = s.clockOn;
-  if (typeof s.agendaOn === 'boolean') agendaOnEl.checked = s.agendaOn;
+  if (Number(s.volume) >= 10 && Number(s.volume) <= 100) volumeValue = String(s.volume);
+  if (['5','9','10','15'].includes(s.snooze)) snooze = s.snooze;
+  if (['0','10','20','30','45','60'].includes(s.sleep)) sleep = s.sleep;
+  if (s.scene === 'sun') scene = 'sun';
+  if (Number(s.brightness) >= 10 && Number(s.brightness) <= 100) brightnessValue = String(s.brightness);
+  if (typeof s.lightOn === 'boolean') lightOn = s.lightOn;
+  if (typeof s.brightnessOn === 'boolean') brightnessOn = s.brightnessOn;
+  if (typeof s.clockOn === 'boolean') clockOn = s.clockOn;
+  if (typeof s.agendaOn === 'boolean') agendaOn = s.agendaOn;
   // Neuer Schlüssel: Der Ton steigt jetzt mit dem ganzen Sonnenaufgang und ist standardmäßig an
-  if (typeof s.dawnRise === 'boolean') dawnSoundEl.checked = s.dawnRise;
-  if (typeof s.vibrate === 'boolean') vibrateEl.checked = s.vibrate;
-  if (typeof s.sleepSound === 'boolean') sleepSoundEl.checked = s.sleepSound;
+  if (typeof s.dawnRise === 'boolean') dawnSound = s.dawnRise;
+  if (typeof s.vibrate === 'boolean') vibrate = s.vibrate;
+  if (typeof s.sleepSound === 'boolean') sleepSound = s.sleepSound;
 } catch {}
 
-// Die neue Oberfläche bearbeitet Entwürfe. Der Systemwecker bleibt bis zur Bestätigung unverändert.
+// V6 zeigt den von Android bestätigten Termin an.
 const frame = $('sunrise');
 const ui = () => frame.contentWindow?.SunriseUI;
 const profilePlan = window.SunrisePlan;
@@ -102,31 +84,29 @@ function applyRoutine(data){
   const plan=profilePlan.schedule(data);
   routine=data;
   const opt=data.s;
-  days=plan.days; dayTimes=plan.times; wake.value=plan.wake;
-  duration.value=opt.duration;lightOnEl.checked=opt.light;clockOnEl.checked=opt.night;
-  brightnessOnEl.checked=true;brightnessEl.value=opt.brightness;
-  volumeEl.value=Math.max(10,opt.volume);dawnSoundEl.checked=opt.early;
-  sleepSel.value='0';
-  dayTimeInputs.forEach(el=>el.value=dayTimes[el.dataset.daytime]||'');
-  applyClock();updateSelection();updateOverview();save();
+  days=plan.days; dayTimes=plan.times; wake=plan.wake;
+  duration=opt.duration;lightOn=opt.light;clockOn=opt.night;
+  brightnessOn=true;brightnessValue=opt.brightness;
+  volumeValue=Math.max(10,opt.volume);dawnSound=opt.early;
+  sleep='0';
+  applyClock();save();
 }
-function classic(){
-  ui()?.interrupt();frame.hidden=true;settingsEl.hidden=false;
-  $('returnHome').hidden=false;updateOverview();showArmed();window.scrollTo(0,0);
-}
-function home(){
-  settingsEl.hidden=true;frame.hidden=false;refreshHome()
-}
+window.morgenlichtBack = () => {
+  if (starting || !stage.hidden) return true;
+  const dialog = flashDlg.open ? flashDlg : document.querySelector('dialog[open]');
+  if (dialog) { dialog.close(); return true; }
+  return ui()?.back() || false;
+};
 window.Sunrise={
   state(){
     const plan=nativePlan(),warning=alarmNative&&plan.end>Date.now()?systemWarnings().find(w=>w[0]==='warn'):null;
     return {end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
-      resume:!alarmNative&&!$('resume').hidden&&!currentRun,
-      message:status.textContent,
-      saved:localStorageSafe()?{days,times:dayTimes,wake:wake.value,
+      resume:!alarmNative&&resumeAvailable&&!currentRun,
+      message:message,
+      saved:localStorageSafe()?{days,times:dayTimes,wake:wake,
         id:['sea','rain','forest','brook','river','nightingale','frogs','storm'].indexOf(selected),
-        options:{duration:+duration.value,light:lightOnEl.checked,brightness:brightness()*100,
-        early:dawnSoundEl.checked,night:clockOnEl.checked,volume:+volumeEl.value}}:null}
+        options:{duration:+duration,light:lightOn,brightness:brightness()*100,
+        early:dawnSound,night:clockOn,volume:+volumeValue}}:null}
   },
   /** Android-App: sofort stellen, ohne zweiten Schritt. Im Browser bleibt die Bestätigung, weil dort die Nachtansicht startet. */
   arm(data){
@@ -143,14 +123,33 @@ window.Sunrise={
     return true;
   },
   routine(){return routine},
-  cancel(){$('armedOff').click();refreshHome()},
-  classic,diagnostics(){void runDiagnostics()},update(){$('updateBtn').click()},
+  cancel(){
+    try { alarmNative?.cancel(); } catch {}
+    clearRun();
+    message = t('Wecker ausgeschaltet.');
+    refreshHome();
+  },
+  diagnostics(){void runDiagnostics()},
+  update(){alarmNative?.checkUpdate?.()},
+  extras(){
+    return {snooze,vibrate,canVibrate,agendaOn,calendar:!!calendar,custom:customInfo?.name,install:!!installEvent};
+  },
+  pickAudio(){customFile.click()},
+  install(){installEvent?.prompt()},
+  change(key,value){
+    if(key==='snooze') snooze=value;
+    else if(key==='vibrate') vibrate=value;
+    else if(key==='agendaOn'){
+      agendaOn=value;
+      if(value) calendar?.requestPermission();
+    } else return;
+    save();
+  },
   language(i){LANG.setChoice(i?'en':'de');location.reload()},
-  resume(){$('resumeGo').click()}
+  resume(){if(savedRun) start({saved:savedRun},frame)}
 };
 function localStorageSafe(){try{return !!localStorage.getItem(SET_KEY)}catch{return false}}
-$('returnHome').onclick=home;
-frame.onload=()=>{if(ui())home()};
+frame.onload=refreshHome;
 frame.src='sunrise/index.html';
 window.addEventListener('focus',refreshHome);
 confirmDlg.addEventListener('close',()=>{pending=null;refreshHome()});
@@ -180,9 +179,9 @@ function mixedVoice(ac,master){
 function save() {
   try {
     localStorage.setItem(SET_KEY, JSON.stringify({
-      routine, wake:wake.value, dayTimes, duration:duration.value, selected, days, volume:Number(volumeEl.value), brightness:Number(brightnessEl.value), lightOn:lightOnEl.checked, clockOn:clockOnEl.checked, agendaOn:agendaOnEl.checked, dawnRise:dawnSoundEl.checked, brightnessOn:brightnessOnEl.checked,
-      snooze:snoozeSel.value, sleep:sleepSel.value, scene:sceneSel.value,
-      vibrate:vibrateEl.checked, sleepSound:sleepSoundEl.checked
+      routine, wake:wake, dayTimes, duration:duration, selected, days, volume:Number(volumeValue), brightness:Number(brightnessValue), lightOn:lightOn, clockOn:clockOn, agendaOn:agendaOn, dawnRise:dawnSound, brightnessOn:brightnessOn,
+      snooze:snooze, sleep:sleep, scene:scene,
+      vibrate:vibrate, sleepSound:sleepSound
     }));
   } catch {}
   // Android-App: geänderter Ton, Lautstärke usw. gelten auch für den schon gestellten Wecker
@@ -192,115 +191,22 @@ function save() {
       if (plan.end > now) {
         // start 0 = Schlummern: Der neue Termin gilt erst danach
         const p = plan.start && !currentRun && !starting ? Z.plan(settingsNow(), now) : null;
-        if (p && (p.end !== plan.end || !p.shortened && p.start !== plan.start)) { nativeSchedule(p.start, p.end); showArmed(); }
+        if (p && (p.end !== plan.end || !p.shortened && p.start !== plan.start)) { nativeSchedule(p.start, p.end); refreshHome(); }
         else nativeRingSetup(plan.end);
       }
     } catch {}
   }
 }
-const brightness = () => brightnessOnEl.checked ? Number(brightnessEl.value) / 100 : 1;
+const brightness = () => brightnessOn ? Number(brightnessValue) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
-const volume = () => routine && currentRun && !currentRun.preview ? routine.s.volume/100 : Number(volumeEl.value)/100;
+const volume = () => routine && currentRun && !currentRun.preview ? routine.s.volume/100 : Number(volumeValue)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
-const settingsNow = () => ({wake:wake.value, days, times:dayTimes, lead:lightOnEl.checked ? Number(duration.value) : 0, sleep:Number(sleepSel.value)});
-const sleepOnlyMinutes = () => Number(sleepSel.value) || SLEEP_ONLY_DEFAULT;
+const settingsNow = () => ({wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
+const sleepOnlyMinutes = () => Number(sleep) || SLEEP_ONLY_DEFAULT;
 
-function setFill(range) {
-  const share = (range.value - range.min) / (range.max - range.min) * 100;
-  range.style.setProperty('--fill', share + '%');
-}
 /** Uhrzeit in der Nachtansicht ein- oder ausblenden */
-function applyClock() { $('nightTime').hidden = !clockOnEl.checked; }
+function applyClock() { $('nightTime').hidden = !clockOn; }
 applyClock();
-function updateOverview() {
-  const now = Date.now();
-  const p = Z.plan(settingsNow(), now);
-  setText('clockText', wake.value);
-  clockBtn.setAttribute('aria-label', t('Weckzeit ') + wake.value + t(', ändern'));
-  $('leadRow').hidden = !lightOnEl.checked;
-  $('lightOffHint').hidden = lightOnEl.checked;
-  duration.hidden = !lightOnEl.checked;
-  $('brightnessBox').hidden = !brightnessOnEl.checked;
-  setText('lightStart', !lightOnEl.checked ? t('Ohne Licht') : p.shortened ? t('Licht startet sofort') : t('Licht ab ') + fmtTime.format(p.start));
-  setText('lightRing', t('klingelt ') + Z.dayWord(p.end, now, false) + ' in ' + Z.fmtIn(p.end - now));
-  setText('leadHint', p.shortened ? t('Start sofort (zu wenig Zeit)') : t('Start ') + fmtTime.format(p.start));
-  setText('daysSummary', Z.daysSummary(days));
-  setText('volumeOut', volumeEl.value + ' %');
-  setText('brightnessOut', brightnessEl.value + ' %');
-  setText('durationOut', duration.value + t(' Min.'));
-  setText('sleepOnly', t('Nur Einschlaflicht · ') + sleepOnlyMinutes() + t(' Min.'));
-  [duration, volumeEl, brightnessEl].forEach(setFill);
-}
-function updateSelection() {
-  soundButtons.forEach(button => button.setAttribute('aria-pressed', String(button.dataset.sound === selected)));
-  dayButtons.forEach(button => button.setAttribute('aria-pressed', String(days.includes(Number(button.dataset.day)))));
-  $('customRow').hidden = !(selected === 'custom' && customInfo);
-  if (customInfo) setText('customName', t('Eigener Ton: ') + customInfo.name);
-}
-
-/* ---------- Drehräder für die Weckzeit ---------- */
-const ROW = 52;
-function makeWheel(el, count, pageStep, unit) {
-  const items = [];
-  const pad = () => { const p = document.createElement('div'); p.className = 'wheel-pad'; p.setAttribute('aria-hidden', 'true'); return p; };
-  el.append(pad());
-  for (let i = 0; i < count; i++) {
-    const item = document.createElement('div');
-    item.className = 'wheel-item';
-    item.dataset.i = i;
-    item.textContent = Z.pad2(i);
-    item.setAttribute('aria-hidden', 'true');
-    items.push(item);
-    el.append(item);
-  }
-  el.append(pad());
-  let value = 0;
-  const mark = () => {
-    items.forEach((item, i) => item.classList.toggle('on', i === value));
-    el.setAttribute('aria-valuenow', String(value));
-    el.setAttribute('aria-valuetext', Z.pad2(value) + ' ' + unit);
-  };
-  const scrollToValue = smooth => el.scrollTo({top:value * ROW, behavior:smooth ? 'smooth' : 'auto'});
-  el.addEventListener('scroll', () => {
-    const v = Math.max(0, Math.min(count - 1, Math.round(el.scrollTop / ROW)));
-    if (v !== value) { value = v; mark(); }
-  });
-  el.addEventListener('click', event => {
-    const item = event.target.closest('.wheel-item');
-    if (item) { value = Number(item.dataset.i); mark(); scrollToValue(true); }
-  });
-  el.addEventListener('keydown', event => {
-    const steps = {ArrowUp:1, ArrowDown:-1, PageUp:pageStep, PageDown:-pageStep};
-    if (event.key in steps) value = (value + steps[event.key] + count) % count;
-    else if (event.key === 'Home') value = 0;
-    else if (event.key === 'End') value = count - 1;
-    else return;
-    event.preventDefault();
-    mark();
-    scrollToValue(false);
-  });
-  return {
-    get value() { return value; },
-    set(v) { value = v; mark(); scrollToValue(false); }
-  };
-}
-const hourWheel = makeWheel($('wheelH'), 24, 6, t('Uhr'));
-const minuteWheel = makeWheel($('wheelM'), 60, 5, t('Minuten'));
-function openTimePicker() {
-  const [h, m] = Z.parseTime(wake.value);
-  timeDlg.showModal();
-  hourWheel.set(h);
-  minuteWheel.set(m);
-  $('wheelH').focus({preventScroll:true});
-}
-function applyTime() {
-  wake.value = Z.pad2(hourWheel.value) + ':' + Z.pad2(minuteWheel.value);
-  timeDlg.close();
-  save();
-  updateOverview();
-  clockBtn.focus();
-}
-
 /* ---------- Gespeicherter eigener Ton (IndexedDB) ---------- */
 function openDb() {
   return new Promise((resolve, reject) => {
@@ -389,7 +295,7 @@ async function loadCustom() {
 
 /** Android-App: Weckton über den Wecker-Kanal starten; false, wenn die Seite selbst spielen muss */
 function nativeAsset(end) {
-  if(routine)return activeMix(end).asset;
+  if(routine)return routine.s.custom && alarmNative?.customName?.() ? 'custom' : activeMix(end).asset;
   let asset = RECORDINGS[selected] || RECORDINGS.sea;
   if (selected === 'custom') {
     let stored = '';
@@ -417,7 +323,7 @@ function nativeRingSetup(end) {
   if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
-  try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snoozeSel.value) || 9, !!(vibrateEl.checked && canVibrate), next.start || 0, next.end || 0); } catch {}
+  try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snooze) || 9, !!(vibrate && canVibrate), next.start || 0, next.end || 0); } catch {}
   // Wochenplan für die App: Sie stellt den nächsten Tag dann auch selbst, falls die Seite nicht geöffnet wird
   if (typeof alarmNative.setWeekly === 'function') {
     const w = settingsNow();
@@ -443,16 +349,16 @@ function scheduleChime(pb, delay) {
   }, delay));
 }
 /** Android-App: eigenen Ton als Datei ablegen, damit der Wecker-Kanal ihn spielen kann */
-function syncCustomNative() {
-  if (!alarmNative || typeof alarmNative.saveCustom !== 'function' || !customInfo?.blob) return;
-  try { if (alarmNative.customName() === customInfo.name) return; } catch { return; }
-  const reader = new FileReader();
-  reader.onload = () => {
-    const data = String(reader.result || '');
-    const comma = data.indexOf(',');
-    if (comma > 0) { try { alarmNative.saveCustom(customInfo.name, data.slice(comma + 1)); } catch {} }
-  };
-  reader.readAsDataURL(customInfo.blob);
+async function syncCustomNative(info = customInfo, replace = false) {
+  if (!alarmNative || !info?.blob) return;
+  if (!replace && alarmNative.customName() === info.name) return;
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result).split(',')[1]);
+    reader.onerror = () => reject(reader.error);
+    reader.readAsDataURL(info.blob);
+  });
+  if (!alarmNative.saveCustom(info.name, data)) throw new Error('custom');
 }
 function startPlayback(mode, opts = {}) {
   stopSound();
@@ -462,7 +368,7 @@ function startPlayback(mode, opts = {}) {
   master.connect(ac.destination);
   let kind = selected === 'custom' && !customBuffer ? 'sea' : selected;
   if (SYNTH_FALLBACK[kind] && !buffers.recorded[kind]) kind = SYNTH_FALLBACK[kind];
-  const pb = {mode, master, voice:routine && mode!=='sample'?mixedVoice(ac,master):K.buildVoice(ac, kind, master, buffers, customBuffer), timers:[]};
+  const pb = {mode, master, voice:routine?.s.custom && customBuffer ? K.buildVoice(ac,'custom',master,buffers,customBuffer) : routine && mode!=='sample'?mixedVoice(ac,master):K.buildVoice(ac, kind, master, buffers, customBuffer), timers:[]};
   if (mode === 'sample') {
     // Hörprobe: leise beginnen, in 4 Sekunden auf die eingestellte Lautstärke
     master.gain.linearRampToValueAtTime(v * 0.25, now + 0.5);
@@ -496,7 +402,6 @@ function stopSound() {
 }
 function stopWebSound() {
   clearTimeout(sampleTimer);
-  listen.textContent = t('Ton anhören');
   if (!playback) return;
   playback.timers.forEach(id => { clearTimeout(id); clearInterval(id); });
   playback.voice.stop();
@@ -613,7 +518,7 @@ function startRing(run, now) {
   }
   if (run.vibrate) startVibration();
 }
-function snooze() {
+function snoozeAlarm() {
   const run = currentRun;
   if (!run || !run.ringing) return;
   run.ringing = false;
@@ -695,7 +600,7 @@ function render() {
   if (phase === 'ring' && run.ringing && !run.preview && now - run.ringSince >= AUTO_SNOOZE_MS) {
     if (run.autoSnoozes >= AUTO_SNOOZE_MAX) { finish('timeout'); return; }
     run.autoSnoozes++;
-    snooze();
+    snoozeAlarm();
     return;
   }
   tickTimer = setTimeout(render, Z.nextDelay(run, phase, now));
@@ -810,7 +715,7 @@ function closeStage() {
   stage.classList.remove('show-controls');
   delete stage.dataset.phase;
   delete stage.dataset.preview;
-  settingsEl.inert = false;frame.inert=false;
+  frame.inert=false;
   exitFullscreen();
 }
 /** Android-App: nach dem Wecken den nächsten Wiederholungstermin beim System anmelden, sonst alles abmelden */
@@ -824,40 +729,26 @@ function planNextAlarm(reason, run) {
     } else alarmNative.cancel();
   } catch {}
 }
-/** Android-App: Hinweis „Wecker gestellt“ mit Ausschalten-Knopf; das Handy bleibt frei benutzbar */
-function showArmed() {
-  if (!alarmNative) return;
-  let plan = {};
-  try { plan = JSON.parse(alarmNative.getPlan()); } catch {}
-  const armed = !currentRun && Number.isFinite(plan.end) && plan.end > Date.now();
-  $('armed').hidden = !armed;
-  if (!armed) return;
-  const now = Date.now();
-  let text = t('Wecker gestellt: ') + Z.dayWord(plan.end, now, false) + t(' um ') + fmtTime.format(plan.end);
-  if (plan.start && plan.start < plan.end) text += t(' · Licht ab ') + fmtTime.format(plan.start);
-  if (days.length) text += ' · ' + Z.daysSummary(days);
-  setText('armedText', text);
-}
 /** Android-App: Wecker nur beim System anmelden – keine Nachtansicht, die das Handy blockiert */
 function armNative() {
   const now = Date.now(), p = Z.plan(settingsNow(), now);
   try { nativeSchedule(p.start, p.end); } catch {
-    status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    message = t('Der Wecker konnte nicht beim System angemeldet werden.');
     refreshHome();
     return;
   }
   // Nachsehen, ob Android den Termin wirklich übernommen hat
   if (armedEnd() !== p.end) {
-    status.textContent = t('Der Wecker konnte nicht beim System angemeldet werden.');
+    message = t('Der Wecker konnte nicht beim System angemeldet werden.');
     refreshHome();
     return;
   }
   clearRun();
-  status.textContent = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
-  showArmed();refreshHome();
+  message = t('Wecker gestellt. Du kannst das Handy jetzt normal weiter benutzen.');
+  refreshHome();
   // Einschlaflicht bleibt möglich; es lässt sich jederzeit mit einem Tipp beenden
   if (p.shortened && p.start < p.end) window.morgenlichtAlarmLaunch();
-  else if (p.sleepEnd) start({sleepOnly:true}, $('arm'));
+  else if (p.sleepEnd) start({sleepOnly:true}, frame);
 }
 /** Der Wecker hat die App geöffnet: Licht und Ton laufen ohne Tippen weiter */
 window.morgenlichtAlarmLaunch = function () {
@@ -884,22 +775,20 @@ function finish(reason) {
   updateAudioHint();
   if (!run.preview && !run.sleepOnly) { clearRun(); planNextAlarm(reason, run); }
   const now = Date.now();
-  if (run.preview) status.textContent = t('Test beendet.');
-  else if (run.sleepOnly) status.textContent = reason === 'sleepdone' ? t('Einschlaflicht beendet. Gute Nacht!') : t('Einschlaflicht ausgeschaltet.');
-  else if (reason === 'timeout') status.textContent = t('Der Wecker hat ') + (AUTO_SNOOZE_MAX + 1) + t('-mal ohne Reaktion geklingelt und wurde beendet.');
-  else if (reason === 'external') status.textContent = '';
-  else if (reason === 'off') status.textContent = alarmNative && days.length ? t('Für heute ausgeschaltet. Der nächste Termin ist gestellt.') : t('Wecker ausgeschaltet.');
+  if (run.preview) message = t('Test beendet.');
+  else if (run.sleepOnly) message = reason === 'sleepdone' ? t('Einschlaflicht beendet. Gute Nacht!') : t('Einschlaflicht ausgeschaltet.');
+  else if (reason === 'timeout') message = t('Der Wecker hat ') + (AUTO_SNOOZE_MAX + 1) + t('-mal ohne Reaktion geklingelt und wurde beendet.');
+  else if (reason === 'external') message = '';
+  else if (reason === 'off') message = alarmNative && days.length ? t('Für heute ausgeschaltet. Der nächste Termin ist gestellt.') : t('Wecker ausgeschaltet.');
   else if (reason === 'awake') {
     let text = Z.greeting(now) + t('! Wecker beendet.');
     if (days.length) {
-      const next = Z.nextWake(wake.value, days, now, dayTimes);
+      const next = Z.nextWake(wake, days, now, dayTimes);
       text += t(' Nächster Termin: ') + Z.dayWord(next, now, false) + t(' um ') + fmtTime.format(next) + (alarmNative ? '.' : t(' – stell den Wecker abends wieder.'));
     }
-    status.textContent = text;
+    message = text;
     showAgenda();
   }
-  updateOverview();
-  showArmed();
   run.trigger?.focus();
   if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger){
     ui()?.fade(activeMix(run.end).mix,routine.s.linger,routine.s.volume);
@@ -907,7 +796,7 @@ function finish(reason) {
   refreshHome();
 }
 async function start(opts, trigger) {
-  if (starting || currentRun || !Z.parseTime(wake.value)) return;
+  if (starting || currentRun || !Z.parseTime(wake)) return;
   starting = true;
   ui()?.interrupt();
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
@@ -921,25 +810,24 @@ async function start(opts, trigger) {
   stage.dataset.phase = opts.sleepOnly ? 'sunset' : 'night';
   if (simple) stage.dataset.preview = ''; else delete stage.dataset.preview;
   stage.hidden = false;
-  settingsEl.inert = true;
   const fullscreen = stage.requestFullscreen?.({navigationUI:'hide'}).catch(() => {});
   try {
     try { await unlockAudio(); } catch (error) { if (!opts.alarm) throw error; } // Wecker darf auch ohne Audiofreigabe starten (Hinweis „Tippen“ erscheint)
-    if (!routine && selected === 'custom') await loadCustom();
+    if (!alarmNative && (routine?.s.custom || (!routine && selected === 'custom'))) await loadCustom();
     await waitForRecordings();
   } catch (error) {
     starting = false;
     closeStage();
     void fullscreen?.then(() => { if (!currentRun) exitFullscreen(); });
-    if(!frame.hidden)classic();
-    status.textContent = error.message === 'custom'
+    message = error.message === 'custom'
       ? t('Der eigene Ton ließ sich nicht laden. Wähle die Datei erneut oder einen anderen Ton.')
       : t('Ton konnte nicht gestartet werden. Prüfe die Audiofreigabe im Browser.');
+    refreshHome();
     trigger?.focus();
     return;
   }
   starting = false;
-  status.textContent = '';
+  message = '';
   const now = Date.now();
   const times = opts.preview ? {start:now, end:now + 15000, sleepStart:0, sleepEnd:0}
     : opts.sleepOnly ? {start:0, end:0, sleepStart:now, sleepEnd:now + sleepOnlyMinutes() * 60000}
@@ -949,13 +837,12 @@ async function start(opts, trigger) {
     start:times.start, end:times.end, sleepStart:times.sleepStart || 0, sleepEnd:times.sleepEnd || 0,
     snoozeUntil:times.snoozeUntil || 0, ringCount:times.ringCount || 0, autoSnoozes:times.autoSnoozes || 0,
     preview:!!opts.preview, sleepOnly:!!opts.sleepOnly, trigger, ringing:false, phase:null, wasHidden:false,
-    vibrate:vibrateEl.checked && canVibrate, sleepSound:sleepSoundEl.checked, scene:sceneSel.value,
-    dawnSound:dawnSoundEl.checked,
+    vibrate:vibrate && canVibrate, sleepSound:sleepSound, scene:scene,
+    dawnSound:dawnSound,
     planEnd:!simple && alarmNative ? nativePlan().end : 0,
-    snoozeMs:opts.preview ? 5000 : Number(snoozeSel.value) * 60000
+    snoozeMs:opts.preview ? 5000 : Number(snooze) * 60000
   };
-  $('resume').hidden = true;
-  if (!opts.sleepOnly) $('armed').hidden = true;
+  resumeAvailable = false;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : alarmNative && days.length ? t('Für heute ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
   if (!simple && alarmNative && currentRun.end>now) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
@@ -1018,7 +905,7 @@ function fillList(list, items) {
   }));
 }
 function openConfirm() {
-  if (currentRun || starting || !Z.parseTime(wake.value)) return;
+  if (currentRun || starting || !Z.parseTime(wake)) return;
   const plan=pending?profilePlan.schedule(pending):settingsNow();
   const days=plan.days;
   const now=Date.now(),p=Z.plan(plan,now);
@@ -1033,7 +920,7 @@ function openConfirm() {
     if(mix.backup)notes.push(t('Zusatzalarm nach Minuten: ')+mix.backup);
   }
   if (p.shortened) notes.push(t('Bis zur Weckzeit ist weniger Zeit als der Lichtvorlauf – das Licht beginnt sofort und wird entsprechend schneller hell.'));
-  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSoundEl.checked ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
+  if (p.sleepEnd) notes.push(t('Zuerst ') + Math.round((p.sleepEnd - p.sleepStart) / 60000) + t(' Min. Einschlaflicht') + (sleepSound ? t(' mit leisem Naturton') : '') + (alarmNative ? t(', danach ist das Handy wieder frei.') : t(', danach die dunkle Nachtanzeige.')));
   if (days.length) notes.push(alarmNative ? t('Der Wecker wiederholt sich automatisch an den gewählten Tagen.') : t('Im Browser musst du den Wecker trotz Wiederholung jeden Abend neu stellen.'));
   $('confirmNote').hidden = !notes.length;
   setText('confirmNote', notes.join(' '));
@@ -1120,29 +1007,9 @@ function toggleControls(force) {
 const isAlarmRun = () => !!currentRun && !currentRun.preview && !currentRun.sleepOnly;
 
 /* ---------- Ereignisse ---------- */
-clockBtn.addEventListener('click', openTimePicker);
-$('timeOk').addEventListener('click', applyTime);
-$('timeCancel').addEventListener('click', () => { timeDlg.close(); clockBtn.focus(); });
-timeDlg.addEventListener('keydown', event => { if (event.key === 'Enter' && event.target.classList.contains('wheel')) { event.preventDefault(); applyTime(); } });
-duration.addEventListener('input', updateOverview);
-duration.addEventListener('change', () => { save(); updateOverview(); });
-sleepSel.addEventListener('change', () => { save(); updateOverview(); });
-[snoozeSel, vibrateEl, sleepSoundEl, sceneSel, brightnessEl, dawnSoundEl].forEach(el => el.addEventListener('change', save));
-brightnessEl.addEventListener('input', () => { updateOverview(); save(); });
-[lightOnEl, brightnessOnEl].forEach(el => el.addEventListener('change', () => { save(); updateOverview(); }));
-clockOnEl.addEventListener('change', () => { save(); applyClock(); });
-const languageEl = $('language');
-languageEl.value = LANG.choice;
-languageEl.addEventListener('change', () => { LANG.setChoice(languageEl.value); location.reload(); });
-$('agendaRow').hidden = !calendar;
-$('morningGroup').hidden = !calendar;
-agendaOnEl.addEventListener('change', () => {
-  save();
-  if (agendaOnEl.checked && calendar) { try { calendar.requestPermission(); } catch {} }
-});
 /** Nach dem Aufstehen: kurzer Überblick über die Termine von heute (nur in der Android-App) */
 function showAgenda() {
-  if (!calendar || !agendaOnEl.checked) return;
+  if (!calendar || !agendaOn) return;
   let data;
   try { data = JSON.parse(calendar.getToday()); } catch { return; }
   if (!data.granted) return;
@@ -1162,72 +1029,30 @@ function showAgenda() {
 }
 $('agendaClose').addEventListener('click', () => $('agendaDlg').close());
 $('agendaDlg').addEventListener('click', event => { if (event.target === $('agendaDlg')) $('agendaDlg').close(); });
-volumeEl.addEventListener('input', () => {
-  updateOverview();
-  save();
-  if (playback?.mode === 'sample') {
-    playback.master.gain.cancelScheduledValues(context.currentTime);
-    playback.master.gain.setTargetAtTime(volume(), context.currentTime, 0.05);
-  }
-});
-dayTimeInputs.forEach(input => {
-  input.value = dayTimes[input.dataset.daytime] || '';
-  input.addEventListener('change', () => {
-    if (Z.parseTime(input.value)) dayTimes[input.dataset.daytime] = input.value; else delete dayTimes[input.dataset.daytime];
-    save(); updateOverview();
-  });
-});
-dayButtons.forEach(button => button.addEventListener('click', () => {
-  const day = Number(button.dataset.day);
-  days = days.includes(day) ? days.filter(d => d !== day) : [...days, day];
-  updateSelection(); save(); updateOverview();
-}));
-soundButtons.forEach(button => button.addEventListener('click', () => {
-  const sound = button.dataset.sound;
-  if (sound === 'custom' && !customInfo) { customFile.click(); return; }
-  stopSound();
-  routine=null;selected = sound;
-  updateSelection();
-  save();
-}));
-$('customChange').addEventListener('click', () => customFile.click());
 customFile.addEventListener('change', async () => {
   const file = customFile.files[0];
   customFile.value = '';
   if (!file) return;
-  if (file.size > 20 * 1024 * 1024) { status.textContent = t('Die Datei ist größer als 20 MB. Bitte eine kürzere Aufnahme wählen.'); return; }
+  if (file.size > 20 * 1024 * 1024) { ui()?.notify(t('Die Datei ist größer als 20 MB. Bitte eine kürzere Aufnahme wählen.')); return; }
+  let buffer;
   try {
     ensureContext();
-    customBuffer = K.prepareCustom(context, await decode(await file.arrayBuffer()));
+    buffer = K.prepareCustom(context, await decode(await file.arrayBuffer()));
   } catch {
-    status.textContent = t('Diese Datei lässt sich nicht als Ton abspielen.');
+    ui()?.notify(t('Diese Datei lässt sich nicht als Ton abspielen.'));
     return;
   }
-  customInfo = {name:file.name, blob:file};
-  stopSound();
-  routine=null;selected = 'custom';
-  updateSelection();
-  save();
-  syncCustomNative();
-  try { await dbSet('custom', customInfo); status.textContent = t('Eigener Ton übernommen und an die Lautstärke angeglichen.'); }
-  catch { status.textContent = t('Eigener Ton übernommen, aber nur bis zum Neuladen der Seite.'); }
-});
-listen.addEventListener('click', async () => {
-  if (playback) { stopSound(); return; }
+  const info = {name:file.name, blob:file};
   try {
-    await unlockAudio();
-    if (!routine && selected === 'custom') await loadCustom();
-    await waitForRecordings();
-    if (starting || currentRun || playback) return;
-    status.textContent = '';
-    startPlayback('sample');
-    listen.textContent = t('Hörprobe stoppen');
-    sampleTimer = setTimeout(stopSound, 15000);
-  } catch (error) {
-    status.textContent = error.message === 'custom' ? t('Der eigene Ton ließ sich nicht laden.') : t('Ton konnte nicht gestartet werden.');
+    await syncCustomNative(info, true);
+    await dbSet('custom', info);
+    customBuffer = buffer;
+    customInfo = info;
+    ui()?.customReady();
+  } catch {
+    ui()?.notify(LANG.lang === 'en' ? 'Audio could not be saved' : 'Ton konnte nicht gespeichert werden');
   }
 });
-$('arm').addEventListener('click', openConfirm);
 $('confirmCancel').addEventListener('click', () => confirmDlg.close());
 $('confirmGo').addEventListener('click', () => {
   if(pending)applyRoutine(pending);
@@ -1239,37 +1064,19 @@ $('confirmGo').addEventListener('click', () => {
     armNative();refreshHome();
     return;
   }
-  start({}, $('arm'));
+  start({}, frame);
 });
 $('flashBtn').addEventListener('click', showFlash);
 flashDlg.addEventListener('click', () => flashDlg.close());
 flashDlg.addEventListener('close', () => { clearTimeout(flashTimer); if (confirmDlg.open) $('flashBtn').focus(); });
-$('preview').addEventListener('click', event => start({preview:true}, event.currentTarget));
-$('sleepOnly').addEventListener('click', event => start({sleepOnly:true}, event.currentTarget));
-$('diagBtn').addEventListener('click', () => void runDiagnostics());
-// Android-App: Update-Funktion (neue Version aus GitHub-Releases installieren)
-if (alarmNative && typeof alarmNative.checkUpdate === 'function') {
-  const updateBtn = $('updateBtn');
-  updateBtn.hidden = false;
-  try { updateBtn.title = t('Installiert: Version ') + '1.0.' + alarmNative.appVersion(); } catch {}
-  updateBtn.addEventListener('click', () => { try { alarmNative.checkUpdate(); } catch {} });
-}
 $('diagClose').addEventListener('click', () => diagDlg.close());
 $('diagCopy').addEventListener('click', async () => {
   try { await navigator.clipboard.writeText(diagText); setText('diagNote', t('Ergebnis kopiert.')); }
   catch { setText('diagNote', t('Kopieren nicht möglich – bitte den Text oben abschreiben oder ein Bildschirmfoto machen.')); }
 });
-$('snoozeBtn').addEventListener('click', snooze);
+$('snoozeBtn').addEventListener('click', snoozeAlarm);
 holdToConfirm($('awakeBtn'), 1200, () => finish('awake'), isAlarmRun);
 holdToConfirm($('stop'), 1500, () => finish(currentRun?.preview ? 'preview' : 'off'), isAlarmRun);
-$('armedOff').addEventListener('click', () => {
-  try { alarmNative?.cancel(); } catch {}
-  clearRun();
-  showArmed();
-  status.textContent = t('Wecker ausgeschaltet.');
-});
-$('resumeGo').addEventListener('click', () => { if (savedRun) start({saved:savedRun}, $('arm')); });
-$('resumeDrop').addEventListener('click', () => { clearRun(); savedRun = null; $('resume').hidden = true; $('arm').focus(); });
 stage.addEventListener('pointerdown', () => {
   if (context && context.state !== 'running') void ensureAudioRunning().then(updateAudioHint);
 });
@@ -1278,7 +1085,7 @@ stage.addEventListener('click', event => {
   toggleControls();
 });
 document.addEventListener('visibilitychange', () => {
-  if (!currentRun) { updateOverview(); if (!document.hidden) showArmed(); return; }
+  if (!currentRun) { if (!document.hidden) refreshHome(); return; }
   if (document.hidden) { if (isAlarmRun()) currentRun.wasHidden = true; return; }
   render();
   void keepScreenOn();
@@ -1293,31 +1100,16 @@ window.addEventListener('beforeunload', event => {
 });
 
 /* ---------- Start ---------- */
-$('vibrateRow').hidden = !canVibrate;
-updateSelection();
-updateOverview();
-setInterval(() => { if (!currentRun) updateOverview(); }, 30000);
-
 savedRun = loadSavedRun();
 if (alarmNative) { try { if (alarmNative.consumeLaunch()) window.morgenlichtAlarmLaunch(); } catch {} }
-showArmed();
-if (savedRun && !currentRun && !starting && !alarmNative) {
-  const now = Date.now();
-  const when = Z.dayWord(savedRun.end, now, false) + t(' um ') + fmtTime.format(savedRun.end);
-  setText('resumeText', savedRun.end > now
-    ? t('Dein Wecker für ') + when + t(' ist noch gestellt. Nach dem Neuladen braucht er einen Tipp, damit Ton und Display wieder laufen.')
-    : t('Dein Wecker um ') + fmtTime.format(savedRun.end) + t(' hätte schon geklingelt, während die Seite geschlossen war.'));
-  setText('resumeGo', savedRun.end > now ? t('Fortsetzen') : t('Jetzt klingeln lassen'));
-  $('resume').hidden = false;
-}
+resumeAvailable = !!(savedRun && !currentRun && !starting && !alarmNative);
 
 if ('indexedDB' in window) {
   dbGet('custom').then(record => {
-    if (record?.blob && record.name) { customInfo = record; syncCustomNative(); }
+    if (record?.blob && record.name) { customInfo = record; syncCustomNative().catch(() => {}); }
     else if (selected === 'custom') { selected = 'sea'; save(); }
-    updateSelection();
-  }).catch(() => { if (selected === 'custom') { selected = 'sea'; updateSelection(); } });
-} else if (selected === 'custom') { selected = 'sea'; updateSelection(); }
+  }).catch(() => { if (selected === 'custom') { selected = 'sea';  } });
+} else if (selected === 'custom') { selected = 'sea';  }
 
 navigator.getBattery?.().then(b => {
   battery = b;
@@ -1330,18 +1122,8 @@ navigator.getBattery?.().then(b => {
 window.addEventListener('beforeinstallprompt', event => {
   event.preventDefault();
   installEvent = event;
-  $('install').hidden = false;
-  $('installBtn').hidden = false;
 });
-$('installBtn').addEventListener('click', async () => {
-  if (!installEvent) return;
-  installEvent.prompt();
-  try { await installEvent.userChoice; } catch {}
-  installEvent = null;
-  $('installBtn').hidden = true;
-});
-const standalone = matchMedia('(display-mode: standalone), (display-mode: fullscreen)').matches || navigator.standalone === true;
-if (/iPhone|iPad|iPod/.test(navigator.userAgent) && !standalone) { $('install').hidden = false; $('iosHint').hidden = false; }
+window.addEventListener('appinstalled',()=>{installEvent=null});
 if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   navigator.serviceWorker.register('morgenlicht-sw.js').catch(() => {});
 }

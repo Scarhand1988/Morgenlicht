@@ -68,3 +68,16 @@ test('Alle lokalen Medien sind vorhanden und offline erfasst', () => {
     assert.ok(sw.includes(path), path);
   }
 });
+
+test('Android und Web öffnen ausschließlich die sichtbare V6-Oberfläche', () => {
+  const shell = fs.readFileSync('Morgenlicht.html', 'utf8');
+  const controller = fs.readFileSync('morgenlicht.js', 'utf8');
+  const ui = fs.readFileSync('sunrise/index.html', 'utf8');
+  assert.match(shell, /<iframe[^>]+id="sunrise"/);
+  assert.doesNotMatch(shell, /<iframe[^>]*hidden|id="(?:settings|returnHome|timeDlg|clockBtn)"/);
+  assert.match(controller, /frame\.src='sunrise\/index\.html'/);
+  assert.doesNotMatch(controller + ui, /\bclassic\s*\(|Weitere Einstellungen/);
+  for (const id of controller.matchAll(/\$\('([\w-]+)'\)/g)) {
+    assert.ok(shell.includes('id="' + id[1] + '"'), id[1]);
+  }
+});
