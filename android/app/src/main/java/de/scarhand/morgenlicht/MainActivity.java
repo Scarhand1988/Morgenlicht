@@ -348,19 +348,27 @@ public class MainActivity extends Activity {
         }
 
         /**
-         * Die Seite zeigt den Weckbildschirm: Der Weck-Dienst klingelt (oder klingelt schon).
-         * Nur so läuft der Ton weiter, wenn die Seite in den Hintergrund kommt.
+         * Die Seite zeigt den Weckbildschirm. Klingeln lässt immer der Systemalarm (AlarmReceiver), nicht die Seite:
+         * Läuft sie im Hintergrund mit, würde der Weck-Dienst sonst doppelt gestartet, und der Bildschirm bliebe dunkel.
+         * Nur wenn der Systemalarm nach 3 Sekunden nicht da war, startet die Seite den Dienst.
          */
         @JavascriptInterface
         public boolean ring() {
-            try {
-                if (!AlarmService.running()) AlarmService.start(MainActivity.this);
-                AlarmService.markPageAttached();
-                return true;
-            } catch (RuntimeException e) {
-                AlarmLog.add(MainActivity.this, "Weck-Dienst abgelehnt: " + e, "Alarm service refused: " + e);
-                return false;
-            }
+            AlarmService.markPageAttached();
+            if (AlarmService.running()) return true;
+            long planned = AlarmScheduler.plannedEnd(MainActivity.this);
+            new android.os.Handler(android.os.Looper.getMainLooper()).postDelayed(() -> {
+                // Inzwischen geklingelt, ausgeschaltet oder geschlummert: nichts zu tun
+                if (AlarmService.running() || AlarmScheduler.plannedEnd(MainActivity.this) != planned) return;
+                try {
+                    AlarmLog.add(MainActivity.this, "Systemalarm fehlt, die Seite startet den Weckton",
+                            "System alarm missing, the page starts the alarm sound");
+                    AlarmService.start(MainActivity.this);
+                } catch (RuntimeException e) {
+                    AlarmLog.add(MainActivity.this, "Weck-Dienst abgelehnt: " + e, "Alarm service refused: " + e);
+                }
+            }, 3_000L);
+            return true;
         }
 
         /** Weckprotokoll, eine Zeile je Ereignis, älteste zuerst. */
