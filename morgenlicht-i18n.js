@@ -69,7 +69,6 @@
  "Datei ändern": "Change file",
  "Lautstärke": "Volume",
  "Mit Sonnenaufgang wird der Ton während des ganzen Lichts langsam lauter und erreicht diese Lautstärke zur Weckzeit. Ohne Licht beginnt er leise und wird in 3 Minuten lauter.": "With the sunrise, the sound slowly gets louder throughout the light and reaches this volume at wake-up time. Without light it starts quietly and gets louder over 3 minutes.",
- "Weitere Einstellungen": "More settings",
  "Licht": "Light",
  "Sonnenaufgang": "Sunrise",
  "„Fläche“ gibt das meiste Licht": "“Flat” gives the most light",
