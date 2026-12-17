@@ -116,9 +116,12 @@ function evidence(name) {
 /** Bei den ersten Fehlern steht im Protokoll gleich, was Android zum Wecker und zum Öffnen der App sagt */
 function explain() {
   try {
-    const lines = adb('logcat', '-d', '-t', '6000').split('\n').filter((l) =>
-      /morgenlicht|full.?screen.?intent|\bFSI\b|VisualInterruption|NotificationInterrupt|BackgroundActivity|Background activity|BAL_/i.test(l));
-    console.log('  Android dazu:\n' + lines.slice(-40).map((l) => '  | ' + l.slice(0, 420)).join('\n'));
+    const lines = adb('logcat', '-d', '-b', 'all').split('\n').filter((l) =>
+      !/AppsFilter|am_pss|am_proc_bound/.test(l) && /morgenlicht|full.?screen.?intent|\bFSI\b|VisualInterruption|NotificationInterrupt|BackgroundActivity|Background activity|BAL_/i.test(l));
+    console.log('  Android dazu:\n' + lines.slice(-60).map((l) => '  | ' + l.slice(0, 420)).join('\n'));
+    const ui = sh('dumpsys activity service com.android.systemui/.SystemUIService').split('\n').filter((l) =>
+      /FSI|full.?screen.?intent/i.test(l) && /morgenlicht|FSI_|decision/i.test(l));
+    console.log(ui.slice(-12).map((l) => '  | Oberfläche: ' + l.trim().slice(0, 300)).join('\n'));
     console.log('  | ' + sh(`appops get ${PKG} USE_FULL_SCREEN_INTENT`).trim().replace(/\n/g, ' '));
     console.log('  | ' + sh('dumpsys power | grep -E "mWakefulness=|mHalInteractive"; dumpsys window policy | grep -iE "showing=|mIsShowing|secure="').trim().replace(/\n/g, ' '));
   } catch (error) { console.log('  Protokoll nicht lesbar: ' + error.message); }
@@ -153,6 +156,7 @@ sh(`appops set --uid ${PKG} USE_FULL_SCREEN_INTENT allow`);
 // Sonst verliert adb nach einem Zeitsprung von mehr als 7 Tagen seine Freigabe
 sh('settings put global adb_allowed_connection_time 0');
 sh('settings put global auto_time 0');
+sh('logcat -G 16M');
 sh('settings put global auto_time_zone 0');
 sh('cmd alarm set-timezone Europe/Berlin');
 // Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
