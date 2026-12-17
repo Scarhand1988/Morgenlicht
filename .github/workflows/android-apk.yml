@@ -13,7 +13,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Ohne bestandenen Wecktest keine neue Version
+  wecktest:
+    uses: ./.github/workflows/wecktest.yml
+
   apk:
+    needs: wecktest
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

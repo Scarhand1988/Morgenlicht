@@ -33,7 +33,7 @@ In the browser the alarm only works while the page is open and the phone stays u
 | `morgenlicht-sw.js`, `morgenlicht.webmanifest`, icons | installation and offline use |
 | `sounds/` | nature recordings, sources in `sounds/QUELLEN.md` |
 | `android/` | Android app shell in Java (system alarm, calendar bridge) |
-| `tests/` | automatic tests: `npm test` |
+| `tests/` | automatic tests: `npm test`; `tests/wecktest.mjs` rings the alarm on an emulator (runs on GitHub for every pull request and before every APK build) |
 
 The APK is built on demand by `.github/workflows/android-apk.yml` (*Actions → Android-APK bauen → Run workflow*) and published under *Releases*. Every new APK has a new checksum that Google Play Protect has to learn again, so build only when a new version is really needed.
 / Die APK wird nur auf Knopfdruck gebaut (*Actions → Android-APK bauen → Run workflow*) und unter *Releases* veröffentlicht. Jede neue APK hat eine neue Prüfsumme, die Play Protect erst wieder kennenlernen muss – deshalb nur bauen, wenn wirklich eine neue Version gebraucht wird.
@@ -56,8 +56,8 @@ Apps installed before the switch (signed with the former public key) must be uni
 ## Sunrise Clock – Szenen und Profile
 
 Die Startseite verwendet die neue Szenenauswahl mit drei lokal gespeicherten Profilen.
-Änderungen sind Entwürfe. Erst „Wecker stellen“ oder „Wecker aktualisieren“ und die
-Bestätigung ersetzen einen aktiven Alarm. Der Schalter zeigt den Android-Systemalarm.
+In der Android-App gelten Änderungen sofort für den gestellten Wecker; eine geänderte
+Weckzeit stellt ihn. Anzeige und Schalter zeigen den Android-Systemalarm.
 Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
 
 Alle sechs Szenen sind offline enthalten. Pure Light beginnt ohne Szenenton.

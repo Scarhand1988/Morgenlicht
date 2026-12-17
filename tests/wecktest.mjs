@@ -1,0 +1,220 @@
+/*
+ * Wecktest: prüft auf einem simulierten Android-Handy, ob der Wecker wirklich klingelt.
+ * Braucht einen laufenden Emulator mit Root (google_apis), adb und Node 22. NUR für Emulatoren:
+ * Der Test stellt die Uhr, setzt eine PIN und startet neu.
+ *
+ *   node tests/wecktest.mjs <pfad/zur/app-debug.apk>
+ *
+ * Maßstab ist immer, was Android meldet (dumpsys), nicht was die App anzeigt.
+ */
+import { execFileSync } from 'node:child_process';
+import { mkdirSync, writeFileSync } from 'node:fs';
+
+const APK = process.argv[2] || 'android/app/build/outputs/apk/debug/app-debug.apk';
+const PKG = 'de.scarhand.morgenlicht';
+const OUT = 'wecktest-ergebnis';
+const PORT = 9333;
+mkdirSync(OUT, { recursive: true });
+
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const adb = (...args) =>
+  execFileSync('adb', args, { encoding: 'utf8', maxBuffer: 1 << 28, timeout: 120_000, stdio: ['ignore', 'pipe', 'pipe'] });
+const sh = (command) => adb('shell', command);
+
+/* ---------- Was Android sagt ---------- */
+const fmt = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Berlin', dateStyle: 'short', timeStyle: 'short' });
+/** Nächster Wecker, den Android kennt, als "2027-01-13 05:04"; "" ohne Wecker */
+function systemAlarm() {
+  const match = /user:0 [^\n]*?time:(\d+)/.exec(sh('dumpsys alarm').split('Next alarm clock information')[1] || '');
+  return match && Number(match[1]) > 0 ? fmt.format(Number(match[1])) : '';
+}
+/** Spielt die App gerade einen Ton über den Wecker-Kanal? */
+function sounding() {
+  return sh('dumpsys audio')
+    .split('\n')
+    .some((l) => /^\s*AudioPlaybackConfiguration/.test(l) && l.includes(`u/pid:${uid}/`) && /state:started/.test(l) && /USAGE_ALARM/.test(l));
+}
+const foreground = () => /isForeground=true/.test(sh(`dumpsys activity services ${PKG}/.AlarmService`));
+const awake = () => /mWakefulness=Awake/.test(sh('dumpsys power'));
+const deviceNow = () => Number(sh('date +%s').trim()) * 1000;
+
+/* ---------- Uhr des Emulators ---------- */
+/** "2027-01-12 20:00:00" in deutscher Winterzeit */
+async function setClock(text) {
+  const seconds = Date.parse(text.replace(' ', 'T') + '+01:00') / 1000;
+  sh(`date @${seconds}`);
+  if (Math.abs(deviceNow() / 1000 - seconds) > 10) throw new Error('Uhr ließ sich nicht stellen: ' + sh('date'));
+  await sleep(1500);
+}
+
+/* ---------- Seite in der App (WebView) ---------- */
+async function page(expression) {
+  const pid = sh(`pidof ${PKG} || true`).trim();
+  if (!pid) throw new Error('App läuft nicht');
+  adb('forward', `tcp:${PORT}`, `localabstract:webview_devtools_remote_${pid}`);
+  const list = await (await fetch(`http://127.0.0.1:${PORT}/json`, { signal: AbortSignal.timeout(10_000) })).json();
+  const target = list.find((x) => x.type === 'page' && x.url.includes('Morgenlicht.html'));
+  if (!target) throw new Error('Seite nicht gefunden');
+  const socket = new WebSocket(target.webSocketDebuggerUrl);
+  try {
+    return await new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(new Error('Seite antwortet nicht')), 15_000);
+      socket.onerror = () => reject(new Error('Verbindung zur Seite gescheitert'));
+      socket.onopen = () =>
+        socket.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression, awaitPromise: true, returnByValue: true } }));
+      socket.onmessage = (event) => {
+        const m = JSON.parse(event.data);
+        if (m.id !== 1) return;
+        clearTimeout(timer);
+        if (m.error || m.result.exceptionDetails) reject(new Error(JSON.stringify(m.error || m.result.exceptionDetails)));
+        else resolve(m.result.result.value);
+      };
+    });
+  } finally {
+    socket.close();
+  }
+}
+const UI = "document.getElementById('sunrise').contentWindow";
+const phase = () => page('currentRun ? currentRun.phase : null');
+/** Wie mit dem Finger: Weckzeit antippen, Zeit eingeben, „Fertig“ */
+const editTime = (time) =>
+  page(`(() => { const d = ${UI}.document; d.getElementById('time').click();
+    d.getElementById('inputTime').value = '${time}'; d.querySelector('#panel .cta').click(); })()`);
+
+/* ---------- Prüfen ---------- */
+let failed = 0, step = 0;
+const report = [];
+async function check(name, read, want, seconds = 20) {
+  const ok = typeof want === 'function' ? want : (v) => v === want;
+  const until = Date.now() + seconds * 1000;
+  let value;
+  for (;;) {
+    try { value = await read(); } catch (error) { value = 'Fehler: ' + error.message; }
+    if (ok(value) || Date.now() >= until) break;
+    await sleep(1000);
+  }
+  const good = ok(value);
+  const line = `${good ? 'OK    ' : 'FEHLER'} ${name}: ${JSON.stringify(value)}${good || typeof want === 'function' ? '' : ' statt ' + JSON.stringify(want)}`;
+  console.log(line);
+  report.push(line);
+  if (!good) { failed++; evidence(`fehler-${failed}`); }
+  return good;
+}
+function evidence(name) {
+  const save = (file, read) => { try { writeFileSync(`${OUT}/${name}-${file}`, read()); } catch {} };
+  save('bild.png', () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 30_000 }));
+  save('alarm.txt', () => sh('dumpsys alarm'));
+  save('audio.txt', () => sh('dumpsys audio'));
+  save('logcat.txt', () => adb('logcat', '-d', '-t', '3000'));
+  save('weckprotokoll.txt', () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`));
+}
+const title = (text) => { const line = `\n${++step}. ${text}`; console.log(line); report.push(line); };
+const lock = async () => { sh('input keyevent KEYCODE_HOME'); await sleep(1000); sh('input keyevent KEYCODE_SLEEP'); await sleep(2000); };
+async function waitForBoot() {
+  adb('wait-for-device');
+  for (let i = 0; i < 120; i++) {
+    try { if (sh('getprop sys.boot_completed').trim() === '1') return; } catch {}
+    await sleep(2000);
+  }
+  throw new Error('Emulator startet nicht');
+}
+async function root() {
+  try { adb('root'); } catch {}
+  await sleep(3000);
+  adb('wait-for-device');
+  if (sh('id -u').trim() !== '0') throw new Error('Kein Root: Der Wecktest läuft nur auf einem google_apis-Emulator');
+}
+
+/* ---------- Ablauf ---------- */
+await waitForBoot();
+if (sh('getprop ro.kernel.qemu').trim() !== '1' && sh('getprop ro.boot.qemu').trim() !== '1') {
+  throw new Error('Das ist kein Emulator. Abbruch, damit kein echtes Handy verstellt wird.');
+}
+await root();
+adb('install', '-r', APK);
+const uid = /(?:userId|appId)=(\d+)/.exec(sh(`dumpsys package ${PKG}`))[1];
+sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
+sh(`appops set --uid ${PKG} USE_FULL_SCREEN_INTENT allow`);
+sh('settings put global auto_time 0');
+sh('settings put global auto_time_zone 0');
+sh('cmd alarm set-timezone Europe/Berlin');
+
+try {
+  title('Frisch installiert (Dienstag, 20:00)');
+  await setClock('2027-01-12 20:00:00');
+  sh(`am start -W -n ${PKG}/.MainActivity`);
+  await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
+  await check('Android kennt keinen Wecker', systemAlarm, '');
+
+  title('Weckzeit ändern stellt den Wecker sofort');
+  await editTime('05:30');
+  await check('Android weckt um 05:30', systemAlarm, '2027-01-13 05:30');
+  await editTime('05:04');
+  await check('Android weckt um 05:04', systemAlarm, '2027-01-13 05:04');
+  await page(`${UI}.useProfile(1)`);
+  await check('Profil Wochenende: Samstag 08:00', systemAlarm, '2027-01-16 08:00');
+  await page(`${UI}.useProfile(0)`);
+  await check('Profil Arbeit: wieder 05:04', systemAlarm, '2027-01-13 05:04');
+
+  title('Nacht bei gesperrtem Handy, Sonnenaufgang 04:44');
+  await lock();
+  await check('Bildschirm ist aus', awake, false);
+  await setClock('2027-01-13 04:43:50');
+  await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
+  await check('Bildschirm ist an', awake, true);
+
+  title('Weckzeit 05:04');
+  await setClock('2027-01-13 05:03:45');
+  await check('Weck-Dienst läuft im Vordergrund', foreground, true, 45);
+  await check('Weckton läuft', sounding, true);
+  await check('Weckbildschirm ist da', phase, 'ring');
+
+  title('Schlummern bei gesperrtem Handy');
+  const minutes = await page('Number(snoozeSel.value)');
+  const before = deviceNow();
+  await page("document.getElementById('snoozeBtn').click()");
+  await check('Ton ist aus', sounding, false);
+  const again = before + minutes * 60_000;
+  await check(`Android weckt in ${minutes} Minuten`, systemAlarm, (v) => [again, again + 60_000].map((x) => fmt.format(x)).includes(v));
+  await lock();
+  sh(`date @${Math.round(again / 1000) - 15}`);
+  await check('Klingelt nach dem Schlummern wieder', () => sounding() && foreground(), true, 60);
+
+  title('Aufstehen: Der nächste Tag ist gestellt');
+  await page("document.getElementById('awakeBtn').click()");
+  await check('Ton ist aus', sounding, false);
+  await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
+
+  title('Im Sonnenaufgang ausschalten gilt nur für heute');
+  await lock();
+  await setClock('2027-01-14 04:43:50');
+  await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
+  await page("document.getElementById('stop').click()");
+  await check('Ton ist aus', sounding, false);
+  await check('Android weckt am Freitag', systemAlarm, '2027-01-15 05:04');
+
+  title('Neustart in der Nacht, Handy noch nicht entsperrt');
+  sh('locksettings set-pin 1234');
+  adb('reboot');
+  await sleep(10_000);
+  await waitForBoot();
+  await root();
+  await check('Handy ist noch gesperrt (vor dem ersten Entsperren)', () => /RUNNING_LOCKED/.test(sh('dumpsys user')), true, 60);
+  await check('Android kennt den Wecker noch', systemAlarm, '2027-01-15 05:04', 60);
+  await setClock('2027-01-15 05:03:45');
+  await check('Klingelt ohne Entsperren', () => sounding() && foreground(), true, 60);
+  sh(`am broadcast -a ${PKG}.DISMISS -n ${PKG}/.AlarmReceiver`);
+  await check('Ton ist aus', sounding, false);
+  await check('Android weckt am Montag', systemAlarm, '2027-01-18 05:04');
+} catch (error) {
+  failed++;
+  const line = 'FEHLER Abbruch: ' + (error.stack || error);
+  console.log(line);
+  report.push(line);
+  evidence('abbruch');
+}
+evidence('ende');
+const result = failed ? `\nWecktest NICHT bestanden (${failed} Fehler)` : '\nWecktest bestanden';
+console.log(result);
+writeFileSync(`${OUT}/bericht.txt`, report.join('\n') + result + '\n');
+process.exit(failed ? 1 : 0);
