@@ -5,7 +5,7 @@ Ziel: herausfinden, ob der Browser-Wecker auf echten Handys eine ganze Nacht zuv
 ## Vorbereitung
 
 1. Den Ordner `outputs` über **https** erreichbar machen (zum Beispiel GitHub Pages oder Netlify). Als lokal geöffnete Datei funktionieren Installation, Offline-Betrieb und teils die Display-Sperre nicht.
-2. Seite auf dem Handy öffnen → **Weitere Einstellungen → Gerät prüfen** → **Ergebnis kopieren** und unten einfügen.
+2. Seite auf dem Handy öffnen → **Morgenroutine → Gerät prüfen** → **Ergebnis kopieren** und unten einfügen.
 3. Handy ans Ladekabel, Lautlos aus, Medienlautstärke mittel, Displayhelligkeit hoch.
 
 ## Kurztest (15 Minuten)

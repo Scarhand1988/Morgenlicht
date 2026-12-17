@@ -76,7 +76,7 @@ async function page(expression) {
 }
 const UI = "document.getElementById('sunrise').contentWindow";
 const phase = () => page('currentRun ? currentRun.phase : null');
-/** Wie mit dem Finger: Weckzeit antippen, Zeit eingeben, „Fertig“ */
+/** Wie mit dem Finger: Weckzeit antippen, Zeit eingeben, „Weckzeit übernehmen“ */
 const editTime = (time) =>
   page(`(() => { const d = ${UI}.document; d.getElementById('time').click();
     d.getElementById('inputTime').value = '${time}'; d.querySelector('#panel .cta').click(); })()`);
@@ -162,6 +162,8 @@ sh('cmd alarm set-timezone Europe/Berlin');
 // Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
 sh('wm size 540x1200');
 sh('wm density 210');
+// Frische Emulatoren zeigen sonst ein Systemfenster über der ersten Vollbild-App.
+sh('settings put secure immersive_mode_confirmations confirmed');
 
 try {
   console.log('Uhr beim Start: ' + sh('date').trim() + ', Android ' + sh('getprop ro.build.version.release').trim());
@@ -171,9 +173,34 @@ try {
   await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Android kennt keinen Wecker', systemAlarm, '');
 
+  title('V6 und Android-Zurück');
+  await page(`${UI}.settings()`);
+  const panelOpen = () => page(`${UI}.document.getElementById('panel').open`);
+  await check('Morgenroutine geöffnet', panelOpen, true);
+  // Manche Systemabbilder lesen die Bestätigung nur beim Booten.
+  await sleep(2500);
+  const tree = sh('uiautomator dump /data/local/tmp/sunrise.xml >/dev/null && cat /data/local/tmp/sunrise.xml || true');
+  if (tree.includes('Viewing full screen')) {
+    const button = tree.match(/<node [^>]*text="Got it"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i);
+    if (button) {
+      const [x1, y1, x2, y2] = button.slice(1).map(Number);
+      sh(`input tap ${Math.floor((x1+x2)/2)} ${Math.floor((y1+y2)/2)}`);
+      await sleep(1000);
+    }
+  }
+  // KEYCODE_BACK geht an das Android-Fenster, auch wenn kein HTML-Element fokussiert ist.
+  await check('App hat Eingabefokus', () =>
+    sh('dumpsys window').split('\n').some(line =>
+      line.includes('mCurrentFocus=') && line.includes(PKG) && line.includes('MainActivity')), true);
+  sh('input keyevent KEYCODE_BACK');
+  await check('Zurück schließt nur die Morgenroutine', panelOpen, false);
+  await check('V6 bleibt sichtbar', () => page("document.getElementById('sunrise').getBoundingClientRect().width > 0"), true);
+
   title('Weckzeit ändern stellt den Wecker sofort');
   await editTime('05:30');
   await check('Android weckt um 05:30', systemAlarm, '2027-01-13 05:30');
+  await page(`${UI}.settings(); ${UI}.document.querySelector('#panel .cta').click()`);
+  await check('Speichern erhält den Termin', systemAlarm, '2027-01-13 05:30');
   await editTime('05:04');
   await check('Android weckt um 05:04', systemAlarm, '2027-01-13 05:04');
   await page(`${UI}.useProfile(1)`);
@@ -197,7 +224,7 @@ try {
   await check('Bildschirm ist wieder an', awake, true);
 
   title('Schlummern bei gesperrtem Handy');
-  const minutes = await page('Number(snoozeSel.value)');
+  const minutes = await page('Number(window.Sunrise.extras().snooze)');
   const before = deviceNow();
   await page("document.getElementById('snoozeBtn').click()");
   await check('Ton ist aus', sounding, false);
