@@ -162,6 +162,8 @@ sh('cmd alarm set-timezone Europe/Berlin');
 // Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
 sh('wm size 540x1200');
 sh('wm density 210');
+// Frische Emulatoren zeigen sonst ein Systemfenster über der ersten Vollbild-App.
+sh('settings put secure immersive_mode_confirmations confirmed');
 
 try {
   console.log('Uhr beim Start: ' + sh('date').trim() + ', Android ' + sh('getprop ro.build.version.release').trim());
@@ -175,6 +177,18 @@ try {
   await page(`${UI}.settings()`);
   const panelOpen = () => page(`${UI}.document.getElementById('panel').open`);
   await check('Morgenroutine geöffnet', panelOpen, true);
+  // Manche Systemabbilder lesen die Bestätigung nur beim Booten.
+  await sleep(2500);
+  const tree = sh('uiautomator dump /data/local/tmp/sunrise.xml >/dev/null && cat /data/local/tmp/sunrise.xml || true');
+  if (tree.includes('Viewing full screen')) {
+    const button = tree.match(/<node [^>]*text="Got it"[^>]*bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/i);
+    if (button) {
+      const [x1, y1, x2, y2] = button.slice(1).map(Number);
+      sh(`input tap ${Math.floor((x1+x2)/2)} ${Math.floor((y1+y2)/2)}`);
+      await sleep(1000);
+    }
+  }
+  await check('App hat Eingabefokus', () => page('document.hasFocus()'), true);
   sh('input keyevent KEYCODE_BACK');
   await check('Zurück schließt nur die Morgenroutine', panelOpen, false);
   await check('V6 bleibt sichtbar', () => page("document.getElementById('sunrise').getBoundingClientRect().width > 0"), true);
