@@ -177,3 +177,17 @@ test('Sprache: Englisch für Tageswörter, Dauer und Gruß (danach wieder Deutsc
   assert.equal(Z.fmtIn(90 * MIN), '1 Std. 30 Min.');
   assert.equal(Z.greeting(local(2026, 11, 14, 8, 0)), 'Guten Morgen');
 });
+
+test('Hintergrundbeleuchtung: Sonnenaufgang fährt hoch, Klingeln voll, sonst Systemwert', () => {
+  assert.equal(Z.backlight('sunrise', 0, true), 0.02);
+  assert.equal(Z.backlight('sunrise', 0.5, true), 0.5);
+  assert.equal(Z.backlight('sunrise', 0.123456, true), 0.12);
+  assert.equal(Z.backlight('sunrise', 1.7, true), 1);
+  assert.equal(Z.backlight('sunrise', -3, true), 0.02);
+  assert.equal(Z.backlight('ring', 1, true), 1);
+  for (const phase of ['night', 'sunset', 'snooze', 'done', 'off', undefined])
+    assert.equal(Z.backlight(phase, 0.8, true), -1);
+  // Licht aus: Das Display bleibt beim Systemwert
+  assert.equal(Z.backlight('sunrise', 0.8, false), -1);
+  assert.equal(Z.backlight('ring', 1, false), -1);
+});

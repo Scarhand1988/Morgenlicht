@@ -229,3 +229,35 @@ test('V6-Vorschau und -Einschlaflicht halten das Display über die App wach', ()
   assert.match(stop, /host\?\.awake\?\.\(false\)/);
   assert.match(controller, /awake\(on\)\{try\{alarmNative\?\.previewAwake\?\.\(!!on\)\}catch\{\}\}/);
 });
+
+test('Helligkeit: Seite meldet jeden neuen Wert einmal und stellt beim Schließen zurück', () => {
+  const src = fs.readFileSync('morgenlicht.js', 'utf8');
+  const calls = [];
+  const sandbox = { alarmNative: { setBrightness: v => calls.push(v), keepAwake() {} } };
+  require('node:vm').runInNewContext(
+    src.slice(src.indexOf('let backlightLevel'), src.indexOf('/** Ende Helligkeit */'))
+    + 'setBacklight(0.3);setBacklight(0.3);setBacklight(1);setBacklight(-1);setBacklight(-1)', sandbox);
+  assert.deepEqual(calls, [0.3, 1, -1]);
+  const render = src.slice(src.indexOf('function render()'), src.indexOf('/* ---------- Display wach halten'));
+  assert.match(render, /setBacklight\(Z\.backlight\(/);
+  const close = src.slice(src.indexOf('function closeStage()'), src.indexOf('/** Android-App: nach dem Wecken'));
+  assert.match(close, /setBacklight\(-1\)/);
+});
+
+test('V6-Vorschau steuert die Helligkeit und stellt sie beim Beenden zurück', () => {
+  const ui = fs.readFileSync('sunrise/index.html', 'utf8');
+  const controller = fs.readFileSync('morgenlicht.js', 'utf8');
+  const stop = ui.slice(ui.indexOf('function stop()'), ui.indexOf('demoEl.onclose'));
+  const draw = ui.slice(ui.indexOf('function draw(ms)'), ui.indexOf('const draft = () =>'));
+  assert.match(stop, /host\?\.light\?\.\('off'\)/);
+  assert.match(draw, /host\?\.light\?\.\(/);
+  assert.match(controller, /light\(phase,progress,on\)\{setBacklight\(Z\.backlight\(phase,progress,on\)\)\}/);
+});
+
+test('Android-Hülle setzt die Fensterhelligkeit und gibt sie ohne Wachgrund wieder frei', () => {
+  const java = fs.readFileSync('android/app/src/main/java/de/scarhand/morgenlicht/MainActivity.java', 'utf8');
+  assert.match(java, /public void setBrightness\(double level\)/);
+  assert.match(java, /screenBrightness/);
+  const keep = java.slice(java.indexOf('private void updateKeepScreenOn()'), java.indexOf('protected void onDestroy()'));
+  assert.match(keep, /applyBrightness\(BRIGHTNESS_SYSTEM\)/);
+});

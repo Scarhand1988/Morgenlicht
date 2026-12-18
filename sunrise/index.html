@@ -2374,6 +2374,7 @@
       lock?.release();
       lock = null;
       host?.awake?.(false);
+      host?.light?.('off');
       demoEl.className = '';
       demoEl.onclick = null;
     }
@@ -2607,6 +2608,12 @@
         if (stage === 'ring' && stagedNature && !backup)
           gain(0.3 ** (1 - Math.min(1, dt / (real ? 30000 : 4000))));
         paint(c, p);
+        // Android-App: Display-Helligkeit wie im echten Sonnenaufgang (hochfahren, beim Klingeln voll)
+        host?.light?.(
+          !mode && stage === 'rise' ? 'sunrise' : stage === 'ring' || stage === 'fade' ? 'ring' : 'off',
+          p,
+          s.light,
+        );
         if (mode && p < 0.52) stars(c, Math.min(1, (0.52 - p) * 3));
         c.style.filter =
           'brightness(' + (mode || s.light ? s.brightness / 100 : 0) + ')';

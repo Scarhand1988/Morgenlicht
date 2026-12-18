@@ -118,5 +118,17 @@
     return Math.max(50, Math.min(base, nextBoundary));
   }
 
-  return {setLanguage, MINUTE, pad2, parseTime, nextWake, plan, dayOffset, dayWord, fmtIn, daysSummary, greeting, phaseAt, nextDelay};
+  /**
+   * Hintergrundbeleuchtung der Android-App (0.02–1, auf 2 Stellen gerundet): Im Sonnenaufgang fährt sie mit dem
+   * Fortschritt hoch, beim Klingeln ist sie voll. -1 = Systemwert (Nacht, Einschlaflicht, Schlummern, Licht aus).
+   */
+  function backlight(phase, progress, light) {
+    if (!light) return -1;
+    if (phase === 'ring') return 1;
+    if (phase !== 'sunrise') return -1;
+    const p = Math.max(0, Math.min(1, Number(progress) || 0));
+    return Math.max(0.02, Math.round(p * 100) / 100);
+  }
+
+  return {setLanguage, MINUTE, pad2, parseTime, nextWake, plan, dayOffset, dayWord, fmtIn, daysSummary, greeting, phaseAt, nextDelay, backlight};
 }));
