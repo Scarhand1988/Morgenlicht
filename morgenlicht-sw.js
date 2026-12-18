@@ -1,5 +1,5 @@
 // Offline-Speicher für Morgenlicht: erst Netz, bei fehlender Verbindung der gespeicherte Stand.
-const CACHE = 'morgenlicht-v17';
+const CACHE = 'morgenlicht-v18';
 const FILES = [
   'Morgenlicht.html',
   'sunrise/0.webp',
@@ -15,6 +15,8 @@ const FILES = [
   'sunrise/4.webp',
   'sunrise/8.mp3',
   'sunrise/6.webp',
+  'sunrise/7.webp', 'sunrise/8.webp', 'sunrise/9.webp',
+  'sunrise/18.mp3', 'sunrise/19.mp3', 'sunrise/20.mp3',
   'sunrise/index.html',
   'sunrise/plan.js',
 
