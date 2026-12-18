@@ -110,7 +110,7 @@ function evidence(name) {
   save('bild.png', () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 30_000 }));
   save('alarm.txt', () => sh('dumpsys alarm'));
   save('audio.txt', () => sh('dumpsys audio'));
-  save('logcat.txt', () => adb('logcat', '-d', '-t', '3000'));
+  save('logcat.txt', () => adb('logcat', '-d', '-t', '20000'));
   save('weckprotokoll.txt', () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`));
 }
 /** Bei den ersten Fehlern steht im Protokoll gleich, was Android zum Wecker und zum Öffnen der App sagt */
@@ -136,6 +136,34 @@ async function waitForBoot() {
   }
   throw new Error('Emulator startet nicht');
 }
+/**
+ * Die Google-Dienste des Emulators starten nach einem großen Uhrsprung oft neu. Android beendet dabei jede App,
+ * die gerade ihren Schriften-Dienst nutzt (auch die WebView der App). Das ist kein Fehler der App: Erst weitermachen,
+ * wenn der Prozess eine Weile ruhig läuft. Höchstens zwei Minuten, danach geht der Test trotzdem weiter.
+ */
+async function settleGoogle(quietMs = 30_000, maxMs = 120_000) {
+  const pid = () => { try { return sh('pidof com.google.android.gms.persistent || true').trim(); } catch { return ''; } };
+  const until = Date.now() + maxMs;
+  let last = pid(), since = Date.now(), restarts = 0;
+  while (Date.now() < until) {
+    await sleep(2000);
+    const now = pid();
+    if (now !== last) { last = now; since = Date.now(); restarts++; continue; }
+    if (now && Date.now() - since >= quietMs) break;
+  }
+  console.log(`  | Google-Dienste ${Date.now() - since >= quietMs ? 'ruhig' : 'nicht zur Ruhe gekommen'} (Neustarts: ${restarts})`);
+}
+/**
+ * Hängt eine fremde App des Emulators (meist der Startbildschirm nach dem Wechsel von Größe und Dichte), steht ihr
+ * Dialog „… isn't responding“ vor der App und nimmt ihr den Fokus. Den schließen; einen Dialog der eigenen App nie.
+ */
+function closeForeignAnr() {
+  const focus = sh('dumpsys window').split('\n').find((line) => line.includes('mCurrentFocus=')) || '';
+  if (!/Application Not Responding/.test(focus) || focus.includes(PKG)) return false;
+  console.log('  | Systemdialog einer fremden App geschlossen: ' + focus.trim().slice(0, 200));
+  sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
+  return true;
+}
 async function root() {
   try { adb('root'); } catch {}
   await sleep(3000);
@@ -149,6 +177,10 @@ if (sh('getprop ro.kernel.qemu').trim() !== '1' && sh('getprop ro.boot.qemu').tr
   throw new Error('Das ist kein Emulator. Abbruch, damit kein echtes Handy verstellt wird.');
 }
 await root();
+// Ohne Netz: Google Play Services lädt sonst neue Einstellungen nach und beendet sich dafür selbst
+// („ChimeraModuleLdr: Module config changed, forcing restart“). Android beendet dabei die App mit, weil ihre
+// WebView den Schriften-Dienst von Play Services nutzt. Der Wecktest braucht kein Netz.
+sh('svc wifi disable; svc data disable');
 adb('install', '-r', APK);
 const uid = /(?:userId|appId)=(\d+)/.exec(sh(`dumpsys package ${PKG}`))[1];
 sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
@@ -169,6 +201,8 @@ try {
   console.log('Uhr beim Start: ' + sh('date').trim() + ', Android ' + sh('getprop ro.build.version.release').trim());
   title('Frisch installiert (Dienstag, 20:00)');
   await setClock('2027-01-12 20:00:00');
+  await settleGoogle();
+  closeForeignAnr();
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Android kennt keinen Wecker', systemAlarm, '');
@@ -189,7 +223,7 @@ try {
     }
   }
   // KEYCODE_BACK geht an das Android-Fenster, auch wenn kein HTML-Element fokussiert ist.
-  await check('App hat Eingabefokus', () =>
+  await check('App hat Eingabefokus', () => !closeForeignAnr() &&
     sh('dumpsys window').split('\n').some(line =>
       line.includes('mCurrentFocus=') && line.includes(PKG) && line.includes('MainActivity')), true);
   sh('input keyevent KEYCODE_BACK');
@@ -225,7 +259,12 @@ try {
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
+
+  title('Szenentöne');
   const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
+  // Szene 0 ausdrücklich wählen: Die Seite speichert ihren Zustand (localStorage) nur gebündelt. Ein Stopp kurz
+  // nach dem letzten Szenenwechsel kann sie mit der vorigen Szene aufwachen lassen; das hat mit den Tönen nichts zu tun.
+  await page(`${UI}.setScene(0)`);
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);
   await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
