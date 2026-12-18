@@ -946,9 +946,29 @@ function showFlash() {
 }
 
 /* ---------- Gerät prüfen ---------- */
+// Geräteprüfungen dürfen bei einem wartenden WebView- oder Speicheraufruf nicht hängen bleiben.
+function diagnosticStep(operation, milliseconds = 2500) {
+  let timer;
+  return Promise.race([
+    Promise.resolve().then(operation),
+    new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('timeout')), milliseconds);
+    })
+  ]).finally(() => clearTimeout(timer));
+}
 async function runDiagnostics() {
   const rows = [];
-  const add = (cls, label, detail, kind) => rows.push([cls, label + ': ' + detail, kind]);
+  const showResults = () => {
+    fillList($('diagList'), rows);
+    diagText = t('Sunrise Clock – Gerätecheck ') + new Date().toLocaleString(LANG.locale) + '\n' +
+      'Browser: ' + navigator.userAgent + '\n' +
+      rows.map(([cls, text]) => (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '○ ') + text).join('\n');
+  };
+  const add = (cls, label, detail, kind) => {
+    rows.push([cls, label + ': ' + detail, kind]);
+    showResults();
+  };
+  diagText = '';
   fillList($('diagList'), [['', t('Prüfung läuft …')]]);
   setText('diagNote', '');
   diagDlg.showModal();
@@ -956,10 +976,16 @@ async function runDiagnostics() {
   if (!canWakeLock) {
     add('warn', t('Display wach halten'), t('nicht unterstützt – der Ersatzmodus (stummes Video) wird versucht'));
   } else {
-    try { const lock = await navigator.wakeLock.request('screen'); await lock.release(); add('ok', t('Display wach halten'), t('funktioniert')); }
+    try {
+      await diagnosticStep(async () => {
+        const lock = await navigator.wakeLock.request('screen');
+        await lock.release();
+      });
+      add('ok', t('Display wach halten'), t('funktioniert'));
+    }
     catch (error) { add('warn', t('Display wach halten'), t('vom Browser abgelehnt (') + (error.name || t('Fehler')) + ')'); }
   }
-  try { await unlockAudio(); add('ok', t('Ton'), t('freigegeben')); }
+  try { await diagnosticStep(unlockAudio); add('ok', t('Ton'), t('freigegeben')); }
   catch { add('warn', t('Ton'), t('blockiert – Audiofreigabe im Browser prüfen')); }
   if (buffers) {
     await waitForRecordings();
@@ -975,7 +1001,12 @@ async function runDiagnostics() {
   try { localStorage.setItem('morgenlicht-probe', '1'); stored = localStorage.getItem('morgenlicht-probe') === '1'; localStorage.removeItem('morgenlicht-probe'); } catch {}
   add(stored ? 'ok' : 'warn', t('Einstellungen speichern'), stored ? t('funktioniert') : t('nicht möglich (privates Fenster?) – Wecker übersteht kein Neuladen'));
   let fileStore = false;
-  try { await dbSet('probe', 1); fileStore = (await dbGet('probe')) === 1; } catch {}
+  try {
+    fileStore = await diagnosticStep(async () => {
+      await dbSet('probe', 1);
+      return (await dbGet('probe')) === 1;
+    });
+  } catch {}
   add(fileStore ? 'ok' : 'warn', t('Eigenen Ton speichern'), fileStore ? t('funktioniert') : t('nicht möglich – eigener Ton gilt nur bis zum Neuladen'));
   const controlled = !!navigator.serviceWorker?.controller;
   add(controlled ? 'ok' : '', t('Offline-Betrieb'), controlled ? t('aktiv') : t('nicht aktiv (nur über https verfügbar)'));
@@ -987,9 +1018,7 @@ async function runDiagnostics() {
     rows.push(['', t('Weckprotokoll (neueste zuerst):') + (lines.length ? '' : ' ' + t('noch leer'))]);
     lines.reverse().forEach(line => rows.push(['', line]));
   }
-  fillList($('diagList'), rows);
-  diagText = t('Sunrise Clock – Gerätecheck ') + new Date(Date.now()).toLocaleString(LANG.locale) + '\n' +
-    'Browser: ' + navigator.userAgent + '\n' + rows.map(([cls, text]) => (cls === 'ok' ? '✓ ' : cls === 'warn' ? '! ' : '○ ') + text).join('\n');
+  showResults();
   setText('diagNote', t('Das Ergebnis bleibt auf deinem Gerät. „Ergebnis kopieren“ legt es für den Testplan in die Zwischenablage.'));
 }
 
