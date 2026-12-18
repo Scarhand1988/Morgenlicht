@@ -423,21 +423,19 @@ final class AlarmScheduler {
             org.json.JSONObject times = w.optJSONObject("times");
             String wake = w.optString("wake", "");
             int lead = Math.max(0, w.optInt("lead", 0));
+            java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+            java.time.LocalDate first = java.time.Instant.ofEpochMilli(after).atZone(zone).toLocalDate();
             for (int offset = 0; offset <= 7; offset++) {
-                Calendar c = Calendar.getInstance();
-                c.setTimeInMillis(after);
-                c.add(Calendar.DAY_OF_YEAR, offset);
-                int day = c.get(Calendar.DAY_OF_WEEK) - 1; // 0 = Sonntag wie in JavaScript
+                java.time.LocalDate date = first.plusDays(offset);
+                int day = date.getDayOfWeek().getValue() % 7; // 0 = Sonntag wie in JavaScript
                 if (!active[day]) continue;
                 String value = times == null ? "" : times.optString(String.valueOf(day), "");
                 int[] hm = parseTime(value);
                 if (hm == null) hm = parseTime(wake);
                 if (hm == null) continue;
-                c.set(Calendar.HOUR_OF_DAY, hm[0]);
-                c.set(Calendar.MINUTE, hm[1]);
-                c.set(Calendar.SECOND, 0);
-                c.set(Calendar.MILLISECOND, 0);
-                long end = c.getTimeInMillis();
+                // Doppelte Stunde bei der Umstellung auf Winterzeit: die erste, wie die Seite (JavaScript Date).
+                // Fehlende Stunde im Frühjahr: eine Stunde später, ebenfalls wie die Seite.
+                long end = date.atTime(hm[0], hm[1]).atZone(zone).toInstant().toEpochMilli();
                 if (end > after) return new long[]{end - lead * 60_000L, end};
             }
         } catch (org.json.JSONException | RuntimeException ignored) {

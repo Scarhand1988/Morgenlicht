@@ -33,6 +33,8 @@ final class AlarmSound {
     private static boolean silent;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static Runnable ramp;
+    private static android.media.AudioManager audio;
+    private static android.media.AudioFocusRequest focus;
 
     private AlarmSound() {
     }
@@ -126,6 +128,7 @@ final class AlarmSound {
             player = mp;
             mp.setVolume((float) level, (float) level);
             mp.start();
+            requestFocus(context);
             return true;
         } catch (Exception e) {
             stopPlayer();
@@ -192,6 +195,7 @@ final class AlarmSound {
         try {
             setLevels(first);
             for (MediaPlayer track : tracks) track.start();
+            if (!tracks.isEmpty()) requestFocus(context);
         } catch (IllegalStateException e) {
             stopPlayer();
             return false;
@@ -226,6 +230,35 @@ final class AlarmSound {
         // und startet den Ton neu.
         AlarmService.soundStopped();
         stopPlayer();
+        abandonFocus();
+    }
+
+    /**
+     * Musik oder Podcast pausieren, solange der Ton läuft. Der Weckton spielt auch ohne Fokus (etwa im Telefonat)
+     * und wird bei Fokusverlust nicht leiser. Freigabe erst in stop(), damit ein Tonwechsel keine Musik kurz anspielt.
+     */
+    private static synchronized void requestFocus(Context context) {
+        if (focus != null) return;
+        try {
+            audio = context.getApplicationContext().getSystemService(android.media.AudioManager.class);
+            if (audio == null) return;
+            focus = new android.media.AudioFocusRequest.Builder(android.media.AudioManager.AUDIOFOCUS_GAIN_TRANSIENT)
+                    .setAudioAttributes(ALARM)
+                    .setOnAudioFocusChangeListener(change -> { })
+                    .build();
+            audio.requestAudioFocus(focus);
+        } catch (RuntimeException ignored) {
+            focus = null;
+        }
+    }
+
+    private static synchronized void abandonFocus() {
+        if (focus == null) return;
+        try {
+            if (audio != null) audio.abandonAudioFocusRequest(focus);
+        } catch (RuntimeException ignored) {
+        }
+        focus = null;
     }
 
     private static synchronized void stopPlayer() {

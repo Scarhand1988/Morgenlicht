@@ -9,9 +9,15 @@ import android.content.Intent;
  * LOCKED_BOOT_COMPLETED kommt schon vor dem ersten Entsperren – wichtig nach nächtlichen System-Updates.
  */
 public class BootReceiver extends BroadcastReceiver {
+    /** Nur diese Systemmeldungen (wie im Manifest). Andere Apps können den Empfänger sonst direkt auslösen. */
+    private static final java.util.Set<String> ACTIONS = new java.util.HashSet<>(java.util.Arrays.asList(
+            Intent.ACTION_LOCKED_BOOT_COMPLETED, Intent.ACTION_BOOT_COMPLETED, Intent.ACTION_MY_PACKAGE_REPLACED,
+            Intent.ACTION_TIME_CHANGED, Intent.ACTION_TIMEZONE_CHANGED));
+
     @Override
     public void onReceive(Context context, Intent intent) {
         String action = intent.getAction();
+        if (!ACTIONS.contains(action)) return;
         String name = action == null ? "?" : action.substring(action.lastIndexOf('.') + 1);
         AlarmLog.add(context, "System: " + name, "System: " + name);
         AlarmScheduler.restore(context);

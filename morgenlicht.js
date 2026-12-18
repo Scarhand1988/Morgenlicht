@@ -1043,7 +1043,7 @@ async function runDiagnostics() {
   } catch {}
   add(fileStore ? 'ok' : 'warn', t('Eigenen Ton speichern'), fileStore ? t('funktioniert') : t('nicht möglich – eigener Ton gilt nur bis zum Neuladen'));
   const controlled = !!navigator.serviceWorker?.controller;
-  add(controlled ? 'ok' : '', t('Offline-Betrieb'), controlled ? t('aktiv') : t('nicht aktiv (nur über https verfügbar)'));
+  if (!alarmNative) add(controlled ? 'ok' : '', t('Offline-Betrieb'), controlled ? t('aktiv') : t('nicht aktiv (nur über https verfügbar)'));
   if (alarmNative) systemWarnings().forEach(([cls, text, kind]) => add(cls, 'System', text, kind));
   add(standalone ? 'ok' : '', t('Als App geöffnet'), standalone ? t('ja') : t('nein – im Browser-Tab'));
   if (alarmNative && typeof alarmNative.getLog === 'function') {
@@ -1204,6 +1204,10 @@ window.addEventListener('beforeinstallprompt', event => {
   installEvent = event;
 });
 window.addEventListener('appinstalled',()=>{installEvent=null});
-if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
+if (alarmNative) {
+  // In der Android-App liegen alle Dateien in der APK. Ein Service Worker legte die Töne nur ein zweites Mal ab.
+  navigator.serviceWorker?.getRegistrations?.().then((list) => list.forEach((r) => r.unregister())).catch(() => {});
+  globalThis.caches?.keys?.().then((keys) => keys.filter((k) => k.startsWith('morgenlicht-')).forEach((k) => caches.delete(k))).catch(() => {});
+} else if ('serviceWorker' in navigator && (location.protocol === 'https:' || ['localhost', '127.0.0.1'].includes(location.hostname))) {
   navigator.serviceWorker.register('morgenlicht-sw.js').catch(() => {});
 }
