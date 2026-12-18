@@ -126,10 +126,10 @@ public class AlarmService extends Service {
 
         // Den Weckton immer selbst starten, auch wenn die Seite schon den Sonnenaufgangs-Ton spielt: Hat Android
         // die Seite im Hintergrund stummgeschaltet, meldet der Player weiter "läuft", ohne dass etwas zu hören ist.
-        // Ein lautloser Mix zählt zur Weckzeit nicht: Dann klingelt der gewählte Ton bzw. der Notfall-Ton.
+
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
         synchronized (AlarmService.class) {
-            if (instance == this && (!ringStarted || !AlarmSound.audible())) startRing(r);
+            if (!muted(r) && instance == this && (!ringStarted || !AlarmSound.audible())) startRing(r);
         }
         if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
         timeoutExtended = false;
@@ -137,8 +137,12 @@ public class AlarmService extends Service {
         handler.postDelayed(timeout, RING_MS);
         watchUntil = System.currentTimeMillis() + WATCH_SPAN_MS;
         handler.removeCallbacks(watchdog);
-        handler.postDelayed(watchdog, WATCH_MS);
+        if (!muted(r)) handler.postDelayed(watchdog, WATCH_MS);
         return START_NOT_STICKY;
+    }
+
+    private static boolean muted(SharedPreferences r) {
+        return r.getFloat("volume", 0.8f) <= 0 || AlarmSound.silentMix(r.getString("asset", ""));
     }
 
     private void startRing(SharedPreferences r) {
@@ -154,7 +158,7 @@ public class AlarmService extends Service {
 
     /** Kein hörbarer Ton? Dann Notfall-Ton (Meer, sonst Android-Weckerton). */
     private void ensureAudible() {
-        if (AlarmSound.audible()) return;
+        if (muted(AlarmScheduler.ringPrefs(this)) || AlarmSound.audible()) return;
         float volume = Math.max(MIN_RING_VOLUME, AlarmScheduler.ringPrefs(this).getFloat("volume", 0.8f));
         boolean ok = AlarmSound.startFallback(this, volume);
         AlarmLog.add(this, ok ? "Notfall-Ton gestartet" : "Kein Ton ließ sich starten",

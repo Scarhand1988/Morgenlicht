@@ -76,20 +76,20 @@ const profilePlan = window.SunrisePlan;
 let routine = null, pending = null;
 try { routine = JSON.parse(localStorage.getItem(SET_KEY))?.routine || null; } catch {}
 function nativePlan(){
-  try {const p=JSON.parse(alarmNative?.getPlan() || '{}');return Number.isFinite(p.end)?p:{start:0,end:0}} catch {return {start:0,end:0}}
+  try {const p=JSON.parse(alarmNative?.getPlan() || '{}');return Number.isFinite(p.end)?p:{start:0,end:0,failed:!!p.failed}} catch {return {start:0,end:0}}
 }
 function armedEnd(){const end=nativePlan().end;return end>Date.now()?end:0}
 function refreshHome(){ui()?.render()}
-function applyRoutine(data){
+function applyRoutine(data, sync=true){
   const plan=profilePlan.schedule(data);
   routine=data;
   const opt=data.s;
   days=plan.days; dayTimes=plan.times; wake=plan.wake;
   duration=opt.duration;lightOn=opt.light;clockOn=opt.night;
   brightnessOn=true;brightnessValue=opt.brightness;
-  volumeValue=Math.max(10,opt.volume);dawnSound=opt.early;
+  volumeValue=opt.volume;dawnSound=opt.early;
   sleep='0';
-  applyClock();save();
+  applyClock();save(sync);
 }
 window.morgenlichtBack = () => {
   if (starting || !stage.hidden) return true;
@@ -102,7 +102,7 @@ window.Sunrise={
     const plan=nativePlan(),warning=alarmNative&&plan.end>Date.now()?systemWarnings().find(w=>w[0]==='warn'):null;
     return {end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
       resume:!alarmNative&&resumeAvailable&&!currentRun,
-      message:message,
+      message:plan.failed?t('Der Wecker konnte nicht beim System angemeldet werden.'):message,
       saved:localStorageSafe()?{days,times:dayTimes,wake:wake,
         id:['sea','rain','forest','brook','river','nightingale','frogs','storm'].indexOf(selected),
         options:{duration:+duration,light:lightOn,brightness:brightness()*100,
@@ -112,7 +112,7 @@ window.Sunrise={
   arm(data){
     if(currentRun||starting)return;
     if(!alarmNative){pending=data;openConfirm();return}
-    applyRoutine(data);
+    applyRoutine(data, false);
     try { alarmNative.requestNotifications(); } catch {}
     armNative();
   },
@@ -176,7 +176,7 @@ function mixedVoice(ac,master,tracks){
   return {stop(){voices.forEach(v=>v.stop())}}
 }
 
-function save() {
+function save(sync=true) {
   try {
     localStorage.setItem(SET_KEY, JSON.stringify({
       routine, wake:wake, dayTimes, duration:duration, selected, days, volume:Number(volumeValue), brightness:Number(brightnessValue), lightOn:lightOn, clockOn:clockOn, agendaOn:agendaOn, dawnRise:dawnSound, brightnessOn:brightnessOn,
@@ -185,12 +185,12 @@ function save() {
     }));
   } catch {}
   // Android-App: geänderter Ton, Lautstärke usw. gelten auch für den schon gestellten Wecker
-  if (alarmNative) {
+  if (sync && alarmNative) {
     try {
       const plan = nativePlan(), now = Date.now();
       if (plan.end > now) {
         // start 0 = Schlummern: Der neue Termin gilt erst danach
-        const p = plan.start && !currentRun && !starting ? Z.plan(settingsNow(), now) : null;
+        const p = plan.start && !currentRun && !starting ? Z.plan(settingsNow(), Math.max(now,(plan.skipUntil||0)-1)) : null;
         if (p && (p.end !== plan.end || !p.shortened && p.start !== plan.start)) { nativeSchedule(p.start, p.end); refreshHome(); }
         else nativeRingSetup(plan.end);
       }
@@ -199,7 +199,7 @@ function save() {
 }
 const brightness = () => brightnessOn ? Number(brightnessValue) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
-const volume = () => routine && currentRun && !currentRun.preview ? routine.s.volume/100 : Number(volumeValue)/100;
+const volume = () => routine && currentRun ? routine.s.volume/100 : Number(volumeValue)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
 const settingsNow = () => ({wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
 const sleepOnlyMinutes = () => Number(sleep) || SLEEP_ONLY_DEFAULT;
@@ -324,16 +324,17 @@ function nativeRingSetup(end) {
   if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
-  try { alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snooze) || 9, !!(vibrate && canVibrate), next.start || 0, next.end || 0); } catch {}
+  alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snooze) || 9, !!(vibrate && canVibrate), next.start || 0, next.end || 0);
   // Wochenplan für die App: Sie stellt den nächsten Tag dann auch selbst, falls die Seite nicht geöffnet wird
   if (typeof alarmNative.setWeekly === 'function') {
     const w = settingsNow();
-    try { alarmNative.setWeekly(days.length ? JSON.stringify({wake:w.wake, days:w.days, times:w.times, lead:w.lead}) : ''); } catch {}
+    const cycle = routine && days.length && nativeAsset(end) !== 'custom' ? profilePlan.soundCycle(routine) : [];
+    alarmNative.setWeekly(days.length ? JSON.stringify({wake:w.wake, days:w.days, times:w.times, lead:w.lead, cycle}) : '');
   }
 }
 function nativeSchedule(start, end) {
   nativeRingSetup(end);
-  alarmNative.schedule(start, end);
+  if (alarmNative.schedule(start, end) !== true) throw new Error('Alarm rejected');
 }
 /** Android-App: Der Weck-Dienst klingelt (oder klingelt schon); false, wenn die Seite selbst spielen muss */
 function nativeRing() {
@@ -356,6 +357,7 @@ async function syncCustomNative(info = customInfo, replace = false) {
 function startPlayback(mode, opts = {}) {
   stopSound();
   const ac = context, now = ac.currentTime, v = volume();
+  if (v <= 0) return;
   const master = ac.createGain();
   master.gain.setValueAtTime(opts.from || 0.0001, now);
   master.connect(ac.destination);
@@ -478,7 +480,7 @@ function enterPhase(run, phase, now) {
   if (phase === 'ring') $('snoozeBtn').focus();
 }
 function startDawnWhenDue(run, now) {
-  if (!run.dawnSound || run.dawnStarted || run.preview) return;
+  if (volume() <= 0 || !run.dawnSound || run.dawnStarted || run.preview) return;
   const mix = run.dawnMix ??= activeMix(run.end);
   const start = mix?.stagedNature ? profilePlan.dawnStart(run.start, run.end) : run.start;
   if (now < start) return;
@@ -498,7 +500,9 @@ function startRing(run, now) {
   run.ringSince = now;
   stage.classList.remove('show-controls');
   const soundOpts = {preview:run.preview, repeat:run.ringCount > 0};
-  if (!run.preview && nativeRing()) {
+  if (volume() <= 0 && (run.preview || !alarmNative)) {
+    run.nativeSound = false;
+  } else if (!run.preview && nativeRing()) {
     // Der Weck-Dienst von Android klingelt, auch wenn die Seite verdeckt oder eingefroren ist
     run.nativeSound = true;
   } else if (playback?.mode === 'dawn' && run.ringCount === 0 && !activeMix()?.stagedNature) {
@@ -530,17 +534,27 @@ function startRing(run, now) {
 function snoozeAlarm() {
   const run = currentRun;
   if (!run || !run.ringing) return;
+  const until = Date.now() + run.snoozeMs;
+  if (!run.preview && alarmNative) {
+    try {
+      if (alarmNative.schedule(0, until) !== true) throw new Error('Alarm rejected');
+      run.planEnd = until;
+    } catch {
+      run.planEnd = 0;
+      run.ringSince = Date.now();
+      setText('greeting', t('Der Wecker konnte nicht beim System angemeldet werden.'));
+      clearTimeout(tickTimer);
+      tickTimer = setTimeout(render, 1000);
+      return;
+    }
+  }
   run.ringing = false;
   run.ringCount++;
-  run.snoozeUntil = Date.now() + run.snoozeMs;
+  run.snoozeUntil = until;
   stopSound();
   stopVibration();
   updateAudioHint();
-  if (!run.preview) {
-    saveRun();
-    // Schlummern als Systemalarm: klingelt auch, wenn das Handy gesperrt oder die App eingefroren ist
-    if (alarmNative) { try { alarmNative.schedule(0, run.snoozeUntil); run.planEnd = run.snoozeUntil; } catch {} }
-  }
+  if (!run.preview) saveRun();
   $('awakeBtn').focus();
   render();
 }
@@ -721,6 +735,7 @@ function exitFullscreen() {
   if (document.fullscreenElement === stage) void document.exitFullscreen().catch(() => {});
 }
 function closeStage() {
+  alarmNative?.keepAwake?.(false);
   stage.hidden = true;
   stage.classList.remove('show-controls');
   delete stage.dataset.phase;
@@ -855,7 +870,7 @@ async function start(opts, trigger) {
   resumeAvailable = false;
   setText('stopLabel', opts.preview ? t('Test beenden') : opts.sleepOnly ? t('Licht ausschalten') : alarmNative && days.length ? t('Für heute ausschalten') : t('Wecker ausschalten'));
   if (!simple) saveRun();
-  if (!simple && alarmNative && currentRun.end>now) { try { nativeSchedule(currentRun.start, currentRun.end); } catch {} }
+  if (alarmNative) alarmNative.keepAwake?.(true);
   render();
   stage.style.transition = opts.preview ? 'none' : 'background-color 1s linear';
   stage.focus({preventScroll:true});

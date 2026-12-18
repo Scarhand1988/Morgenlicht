@@ -72,7 +72,7 @@
       mix.reduce((sum, p) => sum + Number(p[1]), 0),
     );
     const tracks = mix.map(([i, k]) => [paths[i], k / total]);
-    const backup = s.volume > 0 ? s.backup : 0;
+    const backup = tracks.length && s.volume > 0 ? s.backup : 0;
     const stagedNature = staged(scene, s) && tracks.length > 0;
     const ringTracks = stagedNature ? [[tracks[0][0], 1]] : tracks;
     return {
@@ -86,7 +86,15 @@
       asset: 'mix:' + JSON.stringify({ tracks: ringTracks, backup, stagedNature }),
     };
   }
-  const api = { schedule, resolve, paths, sceneTones, places, staged, dawnStart };
+  // Index 0 entspricht einem lokalen Kalendertag mit Tagesnummer 0.
+  // Android kann damit auch nach einem Neustart ohne WebView den passenden Ton wählen.
+  function soundCycle(data) {
+    const size = data.s.shuffle ? data.s.pool.length :
+      data.randomDay && !data.s.manual ? (data.fav.length || places.length) : 0;
+    return Array.from({length: size}, (_, i) =>
+      resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
+  }
+  const api = { soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

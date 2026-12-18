@@ -56,7 +56,7 @@ public class MainActivity extends Activity {
     private static final int NOTIFICATION_REQUEST = 3;
 
     /**
-     * Die App läuft im Vollbild und hält das Display selbst wach (FLAG_KEEP_SCREEN_ON).
+     * Die App läuft im Vollbild und hält das Display nur während aktiver Weckansichten wach (FLAG_KEEP_SCREEN_ON).
      * Damit die Seite das erkennt und nicht vor fehlender Display-Sperre oder Browser-Tab warnt,
      * bekommt sie passende Schnittstellen für wakeLock, Vollbild und "als App geöffnet".
      */
@@ -82,7 +82,6 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
         loader = new WebViewAssetLoader.Builder()
                 .setDomain(HOST)
@@ -344,8 +343,16 @@ public class MainActivity extends Activity {
     /** Schnittstelle für die Seite: Systemalarm planen, Zustand der Freigaben melden. */
     private class AlarmBridge {
         @JavascriptInterface
-        public void schedule(double start, double end) {
-            AlarmScheduler.schedule(MainActivity.this, (long) start, (long) end);
+        public void keepAwake(boolean active) {
+            runOnUiThread(() -> {
+                if (active) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            });
+        }
+
+        @JavascriptInterface
+        public boolean schedule(double start, double end) {
+            return AlarmScheduler.schedule(MainActivity.this, (long) start, (long) end);
         }
 
         @JavascriptInterface
@@ -356,8 +363,9 @@ public class MainActivity extends Activity {
         /** Weckton über den Wecker-Kanal (klingelt auch bei lautlos). false = Seite spielt selbst. */
         @JavascriptInterface
         public boolean startSound(String asset, double volume, double from, boolean repeat, boolean preview) {
+            if (volume <= 0 || AlarmSound.silentMix(asset)) return true;
             boolean ok = AlarmSound.start(MainActivity.this, asset, volume, from, repeat, preview);
-            // Klingeln (kein Test): ein lautloser oder gescheiterter Ton wird durch den Notfall-Ton ersetzt
+            // Klingeln (kein Test): ein gescheiterter Ton wird durch den Notfall-Ton ersetzt
             if (!preview && !AlarmSound.audible()) ok = AlarmSound.startFallback(MainActivity.this, Math.max(0.25, volume));
             return ok;
         }
@@ -397,6 +405,7 @@ public class MainActivity extends Activity {
             synchronized (AlarmService.class) {
                 // Ein verspäteter Sonnenaufgang darf den bereits gestarteten Weckton nicht ersetzen.
                 if (AlarmService.running() || System.currentTimeMillis() >= endMs) return false;
+                if (volume <= 0 || AlarmSound.silentMix(asset)) return true;
                 boolean ok = AlarmSound.startDawn(MainActivity.this, asset, volume, (long) startMs, (long) endMs);
                 if (ok) AlarmLog.add(MainActivity.this, "Naturton im Sonnenaufgang gestartet", "Dawn nature sound started");
                 return ok;
