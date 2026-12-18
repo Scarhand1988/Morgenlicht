@@ -42,18 +42,38 @@ final class AlarmScheduler {
     private AlarmScheduler() {
     }
 
-    static void schedule(Context context, long start, long end) {
-        cancelAlarms(context);
+    static synchronized boolean schedule(Context context, long start, long end) {
         long now = System.currentTimeMillis();
-        if (end <= now) {
-            clear(context);
-            return;
-        }
-        prefs(context).edit().putLong("start", start).putLong("end", end).apply();
         AlarmManager manager = context.getSystemService(AlarmManager.class);
-        if (manager == null) return;
+        try {
+            if (manager == null || end <= now || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+                    && !manager.canScheduleExactAlarms())) {
+                throw new IllegalStateException("Exact alarm unavailable");
+            }
+            cancelAlarms(context);
+            register(context, manager, start, end, now);
+            if (start > 0) selectSound(context, end);
+            prefs(context).edit().remove("failed").putLong("start", start).putLong("end", end)
+                    .putString("zone", java.time.ZoneId.systemDefault().getId()).apply();
+        } catch (RuntimeException error) {
+            try { cancelAlarms(context); } catch (RuntimeException ignored) {}
+            prefs(context).edit().clear().putBoolean("failed", true).apply();
+            try { clearNotices(context); } catch (RuntimeException ignored) {}
+            AlarmLog.add(context, "Wecker nicht gestellt: " + error, "Alarm not set: " + error);
+            return false;
+        }
         AlarmLog.add(context, "Gestellt auf " + AlarmLog.time(end), "Set for " + AlarmLog.time(end));
+        try {
+            boolean dawn = start > 0 && start <= now && start < end;
+            if (!dawn) clearNotices(context);
+            if (!dawn || !alarmNoticeActive(context)) showStatus(context, start, end);
+        } catch (RuntimeException error) {
+            AlarmLog.add(context, "Hinweis fehlt", "Notification unavailable");
+        }
+        return true;
+    }
 
+    private static void register(Context context, AlarmManager manager, long start, long end, long now) {
         PendingIntent show = PendingIntent.getActivity(context, CODE_SHOW,
                 new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
 
@@ -77,10 +97,17 @@ final class AlarmScheduler {
             if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, start, light);
             else manager.setAlarmClock(new AlarmManager.AlarmClockInfo(start, show), light);
         }
-        // Läuft gerade der Sonnenaufgang, steht dessen Hinweis schon da; dann keinen zweiten daneben (siehe clearNotices)
-        boolean dawn = start > 0 && start <= now && start < end;
-        if (!dawn) clearNotices(context);
-        if (!dawn || !alarmNoticeActive(context)) showStatus(context, start, end);
+    }
+
+    // Dieselbe lokale Tagesnummer wie in SunrisePlan.resolve, auch ohne laufende WebView.
+    private static void selectSound(Context context, long end) {
+        SharedPreferences r = ringPrefs(context);
+        try {
+            org.json.JSONArray cycle = new org.json.JSONObject(r.getString("weekly", "{}")).optJSONArray("cycle");
+            if (cycle == null || cycle.length() == 0) return;
+            long day = java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay();
+            r.edit().putString("asset", cycle.getString((int) Math.floorMod(day, (long) cycle.length()))).apply();
+        } catch (org.json.JSONException ignored) { /* Ältere Konfiguration behält ihren Ton. */ }
     }
 
     /**
@@ -168,7 +195,7 @@ final class AlarmScheduler {
         return new SimpleDateFormat("EEEE", german ? Locale.GERMAN : Locale.ENGLISH).format(new Date(ms));
     }
 
-    static void cancel(Context context) {
+    static synchronized void cancel(Context context) {
         AlarmLog.add(context, "Ausgeschaltet, kein Wecker mehr gestellt", "Turned off, no alarm set");
         cancelAlarms(context);
         clear(context);
@@ -181,11 +208,34 @@ final class AlarmScheduler {
      * Nach Neustart, App-Update oder Zeitänderung: gespeicherte Zeiten erneut planen.
      * War das Handy zur Weckzeit aus, klingelt es kurz danach noch; später wird der nächste Termin gestellt.
      */
-    static void restore(Context context) {
+    static synchronized void restore(Context context) {
         SharedPreferences p = prefs(context);
         long start = p.getLong("start", 0), end = p.getLong("end", 0), now = System.currentTimeMillis();
+        java.time.ZoneId zone = java.time.ZoneId.systemDefault();
+        String previous = p.getString("zone", "");
+        if (end > 0 && !previous.isEmpty() && !previous.equals(zone.getId())) {
+            SharedPreferences r = ringPrefs(context);
+            r.edit().remove("nextStart").remove("nextEnd").apply();
+            if (start > 0) {
+                long[] next = nextFromWeekly(context, Math.max(now, skipUntil(context) - 1));
+                if (next != null) {
+                    schedule(context, next[0], next[1]);
+                    return;
+                }
+                long local = localDeadline(end, now, java.time.ZoneId.of(previous), zone);
+                schedule(context, local - (end - start), local);
+                return;
+            }
+        }
         if (end > now) schedule(context, start, end);
         else repair(context, true);
+    }
+
+    static long localDeadline(long end, long now, java.time.ZoneId previous, java.time.ZoneId zone) {
+        java.time.LocalTime time = java.time.Instant.ofEpochMilli(end).atZone(previous).toLocalTime();
+        java.time.LocalDate date = java.time.Instant.ofEpochMilli(now).atZone(zone).toLocalDate();
+        long local = date.atTime(time).atZone(zone).toInstant().toEpochMilli();
+        return local > now ? local : date.plusDays(1).atTime(time).atZone(zone).toInstant().toEpochMilli();
     }
 
     /** Liegt die gestellte Weckzeit in der Vergangenheit, ohne dass es klingelt: Wecker wurde verpasst. */
@@ -202,8 +252,10 @@ final class AlarmScheduler {
     }
 
     /** Nur den nächsten Termin auslassen; ohne Wiederholung den Wecker ausschalten. */
-    static void skipNext(Context context) {
-        long[] next = nextFromWeekly(context, Math.max(plannedEnd(context), System.currentTimeMillis()) + 60_000L);
+    static synchronized void skipNext(Context context) {
+        long skipped = plannedEnd(context);
+        if (skipped <= 0) return;
+        long[] next = nextFromWeekly(context, Math.max(skipped, System.currentTimeMillis()));
         if (next == null) {
             cancel(context);
             return;
@@ -212,15 +264,32 @@ final class AlarmScheduler {
         long[] after = nextFromWeekly(context, next[1] + 60_000L);
         ringPrefs(context).edit().putLong("nextStart", after == null ? 0 : after[0])
                 .putLong("nextEnd", after == null ? 0 : after[1]).apply();
-        schedule(context, next[0], next[1]);
+        if (schedule(context, next[0], next[1])) {
+            long day = java.time.Instant.ofEpochMilli(skipped).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay();
+            prefs(context).edit().putLong("skipDay", day).apply();
+        }
+    }
+
+    private static long skipUntil(Context context) {
+        long day = prefs(context).getLong("skipDay", 0);
+        return day == 0 ? 0 : java.time.LocalDate.ofEpochDay(day).plusDays(1)
+                .atStartOfDay(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
     }
 
     /** {"start":ms,"end":ms} oder leer, wenn nichts geplant ist. */
-    static String planJson(Context context) {
+    static synchronized String planJson(Context context) {
         SharedPreferences p = prefs(context);
         long end = p.getLong("end", 0);
-        if (end <= 0) return "{}";
-        return "{\"start\":" + p.getLong("start", 0) + ",\"end\":" + end + "}";
+        if (end > System.currentTimeMillis() && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            AlarmManager manager = context.getSystemService(AlarmManager.class);
+            if (manager == null || !manager.canScheduleExactAlarms()) {
+                prefs(context).edit().clear().putBoolean("failed", true).apply();
+                clearNotices(context);
+                return "{\"failed\":true}";
+            }
+        }
+        if (end <= 0) return p.getBoolean("failed", false) ? "{\"failed\":true}" : "{}";
+        return "{\"start\":" + p.getLong("start", 0) + ",\"end\":" + end + ",\"skipUntil\":" + skipUntil(context) + "}";
     }
 
     private static void cancelAlarms(Context context) {
@@ -259,7 +328,7 @@ final class AlarmScheduler {
     static void setRing(Context context, String asset, double volume, int snoozeMin, boolean vibrate, long nextStart, long nextEnd) {
         ringPrefs(context).edit()
                 .putString("asset", asset == null || asset.isEmpty() ? "sounds/meer.wav" : asset)
-                .putFloat("volume", (float) Math.max(0.05, Math.min(1, volume)))
+                .putFloat("volume", (float) Math.max(0, Math.min(1, volume)))
                 .putInt("snooze", Math.max(1, Math.min(60, snoozeMin)))
                 .putBoolean("vibrate", vibrate)
                 .putLong("nextStart", nextStart)
@@ -272,17 +341,21 @@ final class AlarmScheduler {
     }
 
     /** Schlummern ohne Seite: in ein paar Minuten noch einmal klingeln (ohne Licht). */
-    static void snooze(Context context) {
+    static boolean snooze(Context context) {
         int minutes = ringPrefs(context).getInt("snooze", 9);
-        schedule(context, 0, System.currentTimeMillis() + minutes * 60_000L);
+        return schedule(context, 0, System.currentTimeMillis() + minutes * 60_000L);
     }
 
     /** Wecker ohne Seite beendet: nächsten Wiederholungstermin anmelden, sonst alles abmelden. */
-    static void followUp(Context context) {
+    static synchronized void followUp(Context context) {
         SharedPreferences r = ringPrefs(context);
         long nextStart = r.getLong("nextStart", 0), nextEnd = r.getLong("nextEnd", 0);
         long now = System.currentTimeMillis();
-        if (nextEnd <= now) {
+        long[] localPlan = nextFromWeekly(context, Math.max(now, plannedEnd(context)));
+        if (localPlan != null) {
+            nextStart = localPlan[0];
+            nextEnd = localPlan[1];
+        } else if (nextEnd <= now) {
             // Kein (gültiger) Folgetermin von der Seite: aus dem gespeicherten Wochenplan berechnen
             long[] p = nextFromWeekly(context, now + 60_000L);
             if (p != null) {

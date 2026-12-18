@@ -38,12 +38,14 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (AlarmService.ACTION_SNOOZE.equals(intent.getAction())) {
             AlarmScheduler.ringPrefs(context).edit().putInt("autoSnoozes", 0).apply();
             AlarmLog.add(context, "Schlummern über die Benachrichtigung", "Snoozed from the notification");
-            AlarmSound.stop();
-            AlarmScheduler.snooze(context);
+            if (AlarmScheduler.snooze(context)) AlarmSound.stop();
             return;
         }
+        long planned = AlarmScheduler.plannedEnd(context);
+        if (planned <= 0) return;
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
+        if ("ring".equals(phase) && planned > System.currentTimeMillis() + 1000L) return;
         AlarmLog.add(context, "Android hat ausgelöst: " + name(phase, true), "Triggered by Android: " + name(phase, false));
         if ("guard".equals(phase)) {
             // Sicherheitsnetz 90 s nach der Weckzeit. Ausschalten, Schlummern und neues Stellen hätten

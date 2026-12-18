@@ -138,3 +138,60 @@ test('Geräteprüfung liefert auch bei hängendem Audio, Display und Speicher Er
   assert.ok(visible.some(row => row[0] === 'warn' && row[1].includes('Ton')));
   assert.ok(visible.some(row => row[1].includes('Display wach halten')));
 });
+
+test('Ablehnung durch Android darf keinen Erfolg melden, auch bei altem identischem Termin', () => {
+  const src = fs.readFileSync('morgenlicht.js','utf8');
+  const vm = require('node:vm');
+  const sandbox = {
+    alarmNative:{schedule:()=>false}, nativeRingSetup(){}, settingsNow:()=>schedule(profile()),
+    Z, Date, t:x=>x, refreshHome(){}, message:'', armedEnd:()=>Z.plan(schedule(profile()), Date.now()).end
+  };
+  vm.runInNewContext(src.slice(src.indexOf('function nativeSchedule('),src.indexOf('function nativeRing(')) +
+    src.slice(src.indexOf('function armNative('),src.indexOf('window.morgenlichtAlarmLaunch =')) + 'armNative()', sandbox);
+  assert.match(sandbox.message, /nicht beim System/);
+});
+
+test('Änderung nach Überspringen hält den ausgelassenen Montag frei', () => {
+  const src = fs.readFileSync('morgenlicht.js','utf8');
+  const now = +new Date(2026,11,13,22);
+  const skipUntil = +new Date(2026,11,15);
+  const settings = {wake:'06:00', days:[1,2], times:{}, lead:20, sleep:0};
+  let result;
+  const sandbox = {
+    alarmNative:{}, nativePlan:()=>({start:now+1,end:now+2,skipUntil}),
+    Date:{now:()=>now}, Z, currentRun:null, starting:false, settingsNow:()=>settings,
+    nativeSchedule:(start,end)=>{result=end},refreshHome(){}
+  };
+  require('node:vm').runInNewContext(src.slice(src.indexOf('function save('),src.indexOf('const brightness ='))+'save()',sandbox);
+  assert.equal(result,+new Date(2026,11,15,6));
+});
+
+test('Tonfolge ohne App-Neustart stimmt über beide Zeitumstellungen mit der Szene überein',()=>{
+  const {soundCycle}=require('../sunrise/plan.js');
+  const data={...profile(),active:2,randomDay:true,fav:[0,6,9]};
+  for(const shuffle of [false,true]){
+    Object.assign(data.s,{shuffle,pool:[10,11,12,15]});
+    const cycle=soundCycle(data);
+    for(let i=0;i<366;i++){
+      const d=new Date(2026,0,i+1,7);
+      const day=Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000;
+      assert.equal(cycle[day%cycle.length],resolve(data,+d).asset);
+    }
+  }
+});
+
+test('Regen nutzt früh und zur Weckzeit die lokale Aufnahme',()=>{
+  const rain=resolve({...profile(),selected:6},Date.now());
+  for(const asset of [rain.asset,rain.dawnAsset])
+    assert.equal(JSON.parse(asset.slice(4)).tracks[0][0],'sunrise/15.mp3');
+});
+
+test('Pure Light und 0 Prozent lösen keine spätere Verstärkung aus',()=>{
+  for(const [selected,volume] of [[5,60],[6,0]]){
+    const data=profile();
+    Object.assign(data.s,{backup:5,volume});
+    const mix=resolve({...data,selected},Date.now());
+    assert.deepEqual(mix.ringTracks,[]);
+    assert.equal(mix.backup,0);
+  }
+});

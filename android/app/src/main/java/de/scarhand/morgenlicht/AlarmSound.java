@@ -86,6 +86,13 @@ final class AlarmSound {
     }
 
     /** Klingt gerade wirklich ein Ton (nicht der ausdrücklich lautlose Mix)? */
+    static boolean silentMix(String asset) {
+        if (asset == null || !asset.startsWith("mix:")) return false;
+        try {
+            return new org.json.JSONObject(asset.substring(4)).getJSONArray("tracks").length() == 0;
+        } catch (org.json.JSONException ignored) { return false; }
+    }
+
     static synchronized boolean audible() {
         try {
             return !silent && player != null && player.isPlaying();
