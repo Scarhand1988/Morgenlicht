@@ -2373,6 +2373,7 @@
       cancelAnimationFrame(frame);
       lock?.release();
       lock = null;
+      host?.awake?.(false);
       demoEl.className = '';
       demoEl.onclick = null;
     }
@@ -2405,6 +2406,8 @@
       let session = seq;
       panelEl.close();
       demoEl.showModal();
+      // In der Android-App wirkt navigator.wakeLock nicht: Display über die App wach halten.
+      host?.awake?.(true);
       navigator.wakeLock
         ?.request('screen')
         .then((l) => {
