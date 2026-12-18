@@ -144,7 +144,7 @@ final class AlarmSound {
                 for (int i = 0; i < list.length(); i++) {
                     org.json.JSONArray track = list.getJSONArray(i);
                     String path = track.getString(0);
-                    if (!path.matches("sounds/[a-z]+[.]wav|sunrise/(8|1[0-5]|17)[.]mp3")) {
+                    if (!path.matches("sounds/[a-z]+[.]wav|sunrise/(8|1[0-5]|17|18|19|20)[.]mp3")) {
                         throw new IllegalArgumentException("Unbekannte Tondatei");
                     }
                     prepare(context, path, (float) Math.min(1, Math.max(0, track.getDouble(1))));

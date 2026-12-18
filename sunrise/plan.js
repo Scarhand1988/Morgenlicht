@@ -1,10 +1,10 @@
 /* Entwurf und scharfgestellter Wecker sind getrennt. Nur bestätigte Daten übernehmen. */
 (function (root) {
-  const sceneTones = [10, 11, 12, 13, 14, 9, 15];
-  const places = [0, 1, 2, 3, 4, 6];
+  const sceneTones = [10, 11, 12, 13, 14, 9, 15, 16, 17, 18];
+  const places = [0, 1, 2, 3, 4, 6, 7, 8, 9];
   const dawnLead = 5 * 60_000;
   function staged(scene, settings) {
-    return (scene === 0 || scene === 6) &&
+    return (scene === 0 || [6, 7, 8, 9].includes(scene)) &&
       !settings.manual && !settings.shuffle && !settings.custom;
   }
   function dawnStart(start, end) {
@@ -24,7 +24,7 @@
     .concat([
       'sunrise/8.mp3',
       null,
-      ...[10, 11, 12, 13, 14, 15].map((n) => 'sunrise/' + n + '.mp3'),
+      ...[10, 11, 12, 13, 14, 15, 18, 19, 20].map((n) => 'sunrise/' + n + '.mp3'),
     ]);
   function schedule(data) {
     const days = [],

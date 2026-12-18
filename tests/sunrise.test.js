@@ -19,7 +19,7 @@ test('Montag und Sonntag behalten getrennte Zeiten', () => {
   assert.equal(Z.plan(plan, p.end + 60000).end, +new Date(2026, 11, 14, 6, 30));
 });
 test('Szenen verwenden Naturtöne und Pure Light bleibt still', () => {
-  for (let i = 0; i < 7; i++)
+  for (let i = 0; i < 10; i++)
     assert.equal(
       resolve({ ...profile(), selected: i }, Date.now()).tracks.length,
       i === 5 ? 0 : 1,
@@ -29,8 +29,8 @@ test('Szenen verwenden Naturtöne und Pure Light bleibt still', () => {
     'sunrise/12.mp3',
   );
 });
-test('Alpenmorgen und Fensterregen bleiben in beiden Weckstufen Naturtöne', () => {
-  for (const [selected, nature] of [[0, 10], [6, 15]]) {
+test('Gestufte Szenen bleiben in beiden Weckstufen Naturtöne', () => {
+  for (const [selected, nature] of [[0, 10], [6, 15], [7, 18], [8, 19], [9, 20]]) {
     const p = { ...profile(), selected };
     const plan = resolve(p, 0);
     assert.deepEqual(plan.tracks, [[`sunrise/${nature}.mp3`, 0.8]]);
@@ -78,6 +78,7 @@ test('Alle lokalen Medien sind vorhanden und offline erfasst', () => {
   for (const path of [
     ...paths.filter(Boolean),
     'sunrise/6.webp',
+    'sunrise/7.webp', 'sunrise/8.webp', 'sunrise/9.webp',
     ...Array.from({ length: 5 }, (_, i) => 'sunrise/' + i + '.webp'),
   ]) {
     assert.ok(fs.statSync(path).size > 5000, path);

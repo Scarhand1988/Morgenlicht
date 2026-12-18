@@ -211,6 +211,10 @@ try {
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);
   await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
+  for (const [scene, sound] of [[7, 18], [8, 19], [9, 20]]) {
+    await page(`${UI}.setScene(${scene})`);
+    await check(`Naturton für Szene ${scene}`, () => ringPrefsXml().includes(`sunrise/${sound}.mp3`), true);
+  }
   await check('Szenenwechsel behält Weckzeit', systemAlarm, '2027-01-13 05:04');
   await page(`${UI}.setScene(0)`);
   await check('Alpenmorgen wieder aktiv', () => ringPrefsXml().includes('sunrise/10.mp3'), true);
