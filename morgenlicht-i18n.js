@@ -180,6 +180,7 @@
  "Ladekabel ist angeschlossen.": "Charger is connected.",
  "Der Wecker wird beim System angemeldet und startet Licht und Ton auch bei gesperrtem Handy.": "The alarm is registered with Android and starts light and sound even when the phone is locked.",
  "Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.": "Turn up your screen brightness. The app cannot set it itself – the light is only as bright as your screen.",
+ "Die App stellt das Display im Sonnenaufgang selbst hell und danach wieder zurück.": "The app turns the screen bright during sunrise by itself and restores it afterwards.",
  "Dieser Browser kann das Display wach halten.": "This browser can keep the screen awake.",
  "Dieser Browser kann das Display nicht sicher wach halten. Stell die automatische Bildschirmsperre in den Handy-Einstellungen ab.": "This browser cannot reliably keep the screen awake. Turn off the automatic screen lock in your phone settings.",
  "Lautlos aus und Medienlautstärke prüfen. Der Weckton läuft über die Medienlautstärke.": "Turn silent mode off and check the media volume. The alarm sound plays at media volume.",

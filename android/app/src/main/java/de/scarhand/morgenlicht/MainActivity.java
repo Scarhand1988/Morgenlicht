@@ -54,6 +54,8 @@ public class MainActivity extends Activity {
     private static final int FILE_REQUEST = 1;
     private static final int CALENDAR_REQUEST = 2;
     private static final int NOTIFICATION_REQUEST = 3;
+    /** Keine eigene Vorgabe des Fensters: Die Displayhelligkeit gehört dem System (auch adaptive Helligkeit). */
+    private static final float BRIGHTNESS_SYSTEM = WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE;
 
     /**
      * Die App läuft im Vollbild und hält das Display nur während aktiver Weckansichten wach (FLAG_KEEP_SCREEN_ON).
@@ -261,8 +263,26 @@ public class MainActivity extends Activity {
     }
 
     private void updateKeepScreenOn() {
-        if (stageAwake || previewAwake || alarmAwake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        if (stageAwake || previewAwake || alarmAwake) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+            // Ohne Weckansicht oder Vorschau bestimmt wieder das System die Helligkeit
+            applyBrightness(BRIGHTNESS_SYSTEM);
+        }
+    }
+
+    /**
+     * Helligkeit nur dieses Fensters (0.01–1) oder Rückgabe an das System (negativ). Android wendet sie nur an,
+     * solange die App vorn ist; die Systemeinstellung selbst bleibt unverändert. Kleine Schritte unter 1 % entfallen.
+     */
+    private void applyBrightness(float level) {
+        WindowManager.LayoutParams attrs = getWindow().getAttributes();
+        float target = level < 0 || Float.isNaN(level) ? BRIGHTNESS_SYSTEM : Math.max(0.01f, Math.min(1f, level));
+        float now = attrs.screenBrightness;
+        if (target == now || target >= 0 && now >= 0 && Math.abs(target - now) < 0.01f) return;
+        attrs.screenBrightness = target;
+        getWindow().setAttributes(attrs);
     }
 
     @Override
@@ -400,6 +420,19 @@ public class MainActivity extends Activity {
             runOnUiThread(() -> {
                 previewAwake = active;
                 updateKeepScreenOn();
+            });
+        }
+
+        /**
+         * Helligkeit des Displays: 0–1 im Sonnenaufgang und beim Klingeln, -1 = Systemwert.
+         * Wirkt nur, solange eine Weckansicht oder Vorschau das Display wach hält; sonst gilt der Systemwert.
+         */
+        @JavascriptInterface
+        public void setBrightness(double level) {
+            runOnUiThread(() -> {
+                if (isFinishing() || isDestroyed()) return;
+                boolean active = stageAwake || previewAwake || alarmAwake;
+                applyBrightness(active ? (float) level : BRIGHTNESS_SYSTEM);
             });
         }
 

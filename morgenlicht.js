@@ -125,6 +125,8 @@ window.Sunrise={
   routine(){return routine},
   /** V6-Vorschau oder -Einschlaflicht läuft: In der Android-App bleibt das Display so lange an. */
   awake(on){try{alarmNative?.previewAwake?.(!!on)}catch{}},
+  /** V6-Vorschau: Helligkeit wie im echten Sonnenaufgang ('sunrise' mit Fortschritt, 'ring', sonst Systemwert). */
+  light(phase,progress,on){setBacklight(Z.backlight(phase,progress,on))},
   cancel(){
     try { alarmNative?.cancel(); } catch {}
     clearRun();
@@ -611,6 +613,7 @@ function render() {
   if (phase === 'done') { finish('sleepdone'); return; }
   if (phase !== run.phase) enterPhase(run, phase, now);
   if (!currentRun) return;
+  setBacklight(Z.backlight(phase, phase === 'sunrise' ? (now - run.start) / (run.end - run.start) : 1, routine ? routine.s.light : lightOn));
   if (phase === 'sunset') paint(0.5 * (1 - (now - run.sleepStart) / (run.sleepEnd - run.sleepStart)));
   else if (phase === 'night') paint(0);
   else if (phase === 'sunrise') {
@@ -633,6 +636,14 @@ function render() {
 }
 
 /* ---------- Display wach halten ---------- */
+let backlightLevel = null;
+/** Android-App: Helligkeit des Displays (0–1, -1 = Systemwert) nur bei Änderung an die Hülle melden. */
+function setBacklight(level) {
+  if (level === backlightLevel) return;
+  backlightLevel = level;
+  try { alarmNative?.setBrightness?.(level); } catch {}
+}
+/** Ende Helligkeit */
 async function keepScreenOn() {
   const run = currentRun;
   if (!run || document.hidden || screenLock && !screenLock.released) return;
@@ -737,6 +748,7 @@ function exitFullscreen() {
   if (document.fullscreenElement === stage) void document.exitFullscreen().catch(() => {});
 }
 function closeStage() {
+  setBacklight(-1);
   alarmNative?.keepAwake?.(false);
   stage.hidden = true;
   stage.classList.remove('show-controls');
@@ -891,7 +903,9 @@ function fillChecklist() {
     items.push(['ok', t('Das Handy bleibt frei: Du kannst es weiter benutzen oder sperren. Oben erscheint ein Wecker-Symbol.')]);
     if ((!pending || profilePlan.resolve(pending, Date.now()).tracks.length) && typeof alarmNative.startSound === 'function') items.push(['ok', t('Der Weckton läuft über die Wecker-Lautstärke und klingelt auch, wenn das Handy auf lautlos steht.')]);
     items.push(...systemWarnings());
-    items.push(['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
+    items.push(typeof alarmNative.setBrightness === 'function'
+      ? ['ok', t('Die App stellt das Display im Sonnenaufgang selbst hell und danach wieder zurück.')]
+      : ['', t('Displayhelligkeit hochstellen. Die App kann sie nicht selbst regeln – das Licht wird nur so hell wie dein Display.')]);
     fillList($('checklist'), items);
     return;
   }
