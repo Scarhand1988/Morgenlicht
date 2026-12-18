@@ -110,7 +110,7 @@ function evidence(name) {
   save('bild.png', () => execFileSync('adb', ['exec-out', 'screencap', '-p'], { maxBuffer: 1 << 28, timeout: 30_000 }));
   save('alarm.txt', () => sh('dumpsys alarm'));
   save('audio.txt', () => sh('dumpsys audio'));
-  save('logcat.txt', () => adb('logcat', '-d', '-t', '3000'));
+  save('logcat.txt', () => adb('logcat', '-d', '-t', '20000'));
   save('weckprotokoll.txt', () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`));
 }
 /** Bei den ersten Fehlern steht im Protokoll gleich, was Android zum Wecker und zum Öffnen der App sagt */
@@ -135,6 +135,23 @@ async function waitForBoot() {
     await sleep(2000);
   }
   throw new Error('Emulator startet nicht');
+}
+/**
+ * Die Google-Dienste des Emulators starten nach einem großen Uhrsprung oft neu. Android beendet dabei jede App,
+ * die gerade ihren Schriften-Dienst nutzt (auch die WebView der App). Das ist kein Fehler der App: Erst weitermachen,
+ * wenn der Prozess eine Weile ruhig läuft. Höchstens zwei Minuten, danach geht der Test trotzdem weiter.
+ */
+async function settleGoogle(quietMs = 30_000, maxMs = 120_000) {
+  const pid = () => { try { return sh('pidof com.google.android.gms.persistent || true').trim(); } catch { return ''; } };
+  const until = Date.now() + maxMs;
+  let last = pid(), since = Date.now(), restarts = 0;
+  while (Date.now() < until) {
+    await sleep(2000);
+    const now = pid();
+    if (now !== last) { last = now; since = Date.now(); restarts++; continue; }
+    if (now && Date.now() - since >= quietMs) break;
+  }
+  console.log(`  | Google-Dienste ${Date.now() - since >= quietMs ? 'ruhig' : 'nicht zur Ruhe gekommen'} (Neustarts: ${restarts})`);
 }
 async function root() {
   try { adb('root'); } catch {}
@@ -162,6 +179,12 @@ sh('cmd alarm set-timezone Europe/Berlin');
 // Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
 sh('wm size 540x1200');
 sh('wm density 210');
+// Ein hängender Startbildschirm des Emulators („Pixel Launcher isn't responding“) soll der App nicht den Fokus nehmen.
+// Android liest das beim nächsten Konfigurationswechsel (wm size/density oben). Abstürze der App fallen trotzdem auf:
+// Ihr Prozess endet, und die Prüfungen schlagen fehl.
+sh('settings put global hide_error_dialogs 1');
+sh('wm density reset');
+sh('wm density 210');
 // Frische Emulatoren zeigen sonst ein Systemfenster über der ersten Vollbild-App.
 sh('settings put secure immersive_mode_confirmations confirmed');
 
@@ -169,6 +192,7 @@ try {
   console.log('Uhr beim Start: ' + sh('date').trim() + ', Android ' + sh('getprop ro.build.version.release').trim());
   title('Frisch installiert (Dienstag, 20:00)');
   await setClock('2027-01-12 20:00:00');
+  await settleGoogle();
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Android kennt keinen Wecker', systemAlarm, '');
