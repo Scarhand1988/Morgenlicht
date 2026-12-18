@@ -153,6 +153,17 @@ async function settleGoogle(quietMs = 30_000, maxMs = 120_000) {
   }
   console.log(`  | Google-Dienste ${Date.now() - since >= quietMs ? 'ruhig' : 'nicht zur Ruhe gekommen'} (Neustarts: ${restarts})`);
 }
+/**
+ * Hängt eine fremde App des Emulators (meist der Startbildschirm nach dem Wechsel von Größe und Dichte), steht ihr
+ * Dialog „… isn't responding“ vor der App und nimmt ihr den Fokus. Den schließen; einen Dialog der eigenen App nie.
+ */
+function closeForeignAnr() {
+  const focus = sh('dumpsys window').split('\n').find((line) => line.includes('mCurrentFocus=')) || '';
+  if (!/Application Not Responding/.test(focus) || focus.includes(PKG)) return false;
+  console.log('  | Systemdialog einer fremden App geschlossen: ' + focus.trim().slice(0, 200));
+  sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
+  return true;
+}
 async function root() {
   try { adb('root'); } catch {}
   await sleep(3000);
@@ -183,12 +194,6 @@ sh('cmd alarm set-timezone Europe/Berlin');
 // Kleiner Bildschirm: Der Emulator rechnet die Grafik ohne Grafikkarte
 sh('wm size 540x1200');
 sh('wm density 210');
-// Ein hängender Startbildschirm des Emulators („Pixel Launcher isn't responding“) soll der App nicht den Fokus nehmen.
-// Android liest das beim nächsten Konfigurationswechsel (wm size/density oben). Abstürze der App fallen trotzdem auf:
-// Ihr Prozess endet, und die Prüfungen schlagen fehl.
-sh('settings put global hide_error_dialogs 1');
-sh('wm density reset');
-sh('wm density 210');
 // Frische Emulatoren zeigen sonst ein Systemfenster über der ersten Vollbild-App.
 sh('settings put secure immersive_mode_confirmations confirmed');
 
@@ -197,6 +202,7 @@ try {
   title('Frisch installiert (Dienstag, 20:00)');
   await setClock('2027-01-12 20:00:00');
   await settleGoogle();
+  closeForeignAnr();
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Android kennt keinen Wecker', systemAlarm, '');
@@ -217,7 +223,7 @@ try {
     }
   }
   // KEYCODE_BACK geht an das Android-Fenster, auch wenn kein HTML-Element fokussiert ist.
-  await check('App hat Eingabefokus', () =>
+  await check('App hat Eingabefokus', () => !closeForeignAnr() &&
     sh('dumpsys window').split('\n').some(line =>
       line.includes('mCurrentFocus=') && line.includes(PKG) && line.includes('MainActivity')), true);
   sh('input keyevent KEYCODE_BACK');
