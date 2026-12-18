@@ -219,13 +219,16 @@ try {
   await check('Szene zurück: Mittwoch bleibt', systemAlarm, '2027-01-13 05:04');
 
   title('Stopp erzwingen, danach App öffnen');
+  const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
+  // Die Seite meldet Szenenwechsel erst nach 400 ms, Android speichert sie danach asynchron.
+  // Erst stoppen, wenn der Ton von Szene 0 auf der Platte steht, sonst prüft der Test nur dieses Zeitfenster.
+  await check('Szenenton ist vor dem Stopp gespeichert', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/15.mp3'), true);
   sh(`am force-stop ${PKG}`);
   await sleep(2000);
   console.log('  | nach Stopp erzwingen kennt Android: "' + systemAlarm() + '"');
   sh(`am start -W -n ${PKG}/.MainActivity`);
   await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
-  const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);
   await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
