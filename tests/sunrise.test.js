@@ -261,3 +261,40 @@ test('Android-Hülle setzt die Fensterhelligkeit und gibt sie ohne Wachgrund wie
   const keep = java.slice(java.indexOf('private void updateKeepScreenOn()'), java.indexOf('protected void onDestroy()'));
   assert.match(keep, /applyBrightness\(BRIGHTNESS_SYSTEM\)/);
 });
+
+const javaSrc = (name) => fs.readFileSync(`android/app/src/main/java/de/scarhand/morgenlicht/${name}.java`, 'utf8');
+
+test('Wochenplan in Java rechnet mit java.time wie die Seite (doppelte Stunde: die erste)', () => {
+  const java = javaSrc('AlarmScheduler');
+  const weekly = java.slice(java.indexOf('static long[] nextFromWeekly('), java.indexOf('private static int[] parseTime('));
+  assert.doesNotMatch(weekly, /Calendar/);
+  assert.match(weekly, /date\.atTime\(hm\[0\], hm\[1\]\)\.atZone\(zone\)/);
+  assert.match(weekly, /getDayOfWeek\(\)\.getValue\(\) % 7/);
+});
+
+test('BootReceiver nimmt nur die Systemmeldungen aus dem Manifest an', () => {
+  const java = javaSrc('BootReceiver');
+  const manifest = fs.readFileSync('android/app/src/main/AndroidManifest.xml', 'utf8');
+  const filter = manifest.slice(manifest.indexOf('.BootReceiver'), manifest.indexOf('</receiver>', manifest.indexOf('.BootReceiver')));
+  const actions = [...filter.matchAll(/action android:name="android\.intent\.action\.(\w+)"/g)].map((m) => m[1]);
+  const constants = { LOCKED_BOOT_COMPLETED: 'ACTION_LOCKED_BOOT_COMPLETED', BOOT_COMPLETED: 'ACTION_BOOT_COMPLETED', MY_PACKAGE_REPLACED: 'ACTION_MY_PACKAGE_REPLACED', TIME_SET: 'ACTION_TIME_CHANGED', TIMEZONE_CHANGED: 'ACTION_TIMEZONE_CHANGED' };
+  assert.equal(actions.length, 5);
+  for (const action of actions) assert.match(java, new RegExp(`Intent\\.${constants[action]}\\b`), action);
+  assert.match(java, /if \(!ACTIONS\.contains\(action\)\) return;/);
+});
+
+test('Weckton holt sich den Audio-Fokus und gibt ihn erst beim Stoppen frei', () => {
+  const java = javaSrc('AlarmSound');
+  assert.match(java, /AUDIOFOCUS_GAIN_TRANSIENT/);
+  const stop = java.slice(java.indexOf('static void stop()'), java.indexOf('private static synchronized void stopPlayer()'));
+  assert.match(stop, /abandonFocus\(\);/);
+  const stopPlayer = java.slice(java.indexOf('private static synchronized void stopPlayer()'), java.indexOf('private static void prepare('));
+  assert.doesNotMatch(stopPlayer, /abandonFocus/);
+  assert.equal((java.match(/requestFocus\(context\);/g) || []).length, 2);
+});
+
+test('In der Android-App meldet die Seite keinen Service Worker an und räumt alte ab', () => {
+  const js = fs.readFileSync('morgenlicht.js', 'utf8');
+  const block = js.slice(js.indexOf('if (alarmNative) {\n  // In der Android-App'.replace('\n', js.includes('\r\n') ? '\r\n' : '\n')));
+  assert.match(block, /^if \(alarmNative\) \{[\s\S]*?unregister\(\)[\s\S]*?\} else if \('serviceWorker' in navigator/);
+});

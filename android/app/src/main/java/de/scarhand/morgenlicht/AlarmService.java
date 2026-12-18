@@ -31,7 +31,7 @@ public class AlarmService extends Service {
     /** Wie auf der Seite: nach 20 Min. ohne Reaktion schlummern, höchstens 3-mal, dann Ende. */
     private static final long RING_MS = 20 * 60_000L;
     private static final int AUTO_SNOOZE_MAX = 3;
-    /** Zur Weckzeit nie leiser als 25 % (auch wenn in der App 0 oder ein lautloser Mix gewählt ist). */
+    /** Zur Weckzeit nie leiser als 25 %, auch wenn der Regler in der App auf 0 steht. Ein ausdrücklich lautloser Mix bleibt lautlos. */
     private static final float MIN_RING_VOLUME = 0.25f;
     /** Wächter: in den ersten Minuten alle 5 Sekunden prüfen, ob wirklich ein Ton läuft. */
     private static final long WATCH_MS = 5_000L, WATCH_SPAN_MS = 5 * 60_000L;
