@@ -110,3 +110,30 @@ test('Kein eingebauter Melodieton und keine alte Wolkenkulisse beim Regen', () =
   assert.equal(fs.existsSync('sunrise/17.mp3'), false);
   assert.equal(fs.existsSync('sunrise/backup.mp3'), false);
 });
+
+test('Geräteprüfung liefert auch bei hängendem Audio, Display und Speicher Ergebnisse', async () => {
+  const vm = require('node:vm');
+  const source = fs.readFileSync('morgenlicht.js', 'utf8');
+  const code = source.slice(source.indexOf('function diagnosticStep('), source.indexOf('/* ---------- Druck-und-Halten-Knöpfe'));
+  const elements = { diagList: {}, diagNote: {}, diagDlg: {} };
+  const never = () => new Promise(() => {});
+  let visible = [];
+  const sandbox = {
+    Promise, Date, Error, Math, clearTimeout,
+    setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 15)),
+    $: key => elements[key], diagDlg: { showModal() {} },
+    t: x => x, LANG: { locale: 'de-DE' },
+    navigator: { userAgent: 'test', wakeLock: { request: never } },
+    window: { isSecureContext: true }, canWakeLock: true, canVibrate: false,
+    unlockAudio: never, dbSet: never, dbGet: never, buffers: null, battery: null,
+    stage: {}, standalone: true, alarmNative: { getLog: () => 'Weckzeit erreicht' },
+    systemWarnings: () => [], localStorage: { setItem() {}, getItem: () => '1', removeItem() {} },
+    fillList: (_, rows) => { visible = [...rows]; },
+    setText() {}, diagText: '',
+  };
+  vm.createContext(sandbox);
+  await vm.runInContext(code + '\nrunDiagnostics()', sandbox);
+  assert.match(sandbox.diagText, /Weckzeit erreicht/);
+  assert.ok(visible.some(row => row[0] === 'warn' && row[1].includes('Ton')));
+  assert.ok(visible.some(row => row[1].includes('Display wach halten')));
+});
