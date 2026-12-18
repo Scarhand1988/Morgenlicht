@@ -207,6 +207,24 @@ try {
   await check('Profil Wochenende: Samstag 08:00', systemAlarm, '2027-01-16 08:00');
   await page(`${UI}.useProfile(0)`);
   await check('Profil Arbeit: wieder 05:04', systemAlarm, '2027-01-13 05:04');
+
+  title('Überspringen, wieder stellen, danach Einstellung ändern');
+  sh(`am broadcast -a ${PKG}.OFF -n ${PKG}/.AlarmReceiver`);
+  await check('Mittwoch übersprungen', systemAlarm, (v) => v !== '' && v !== '2027-01-13 05:04');
+  await editTime('05:04');
+  await check('Zeit neu gestellt: Mittwoch wieder aktiv', systemAlarm, '2027-01-13 05:04');
+  await page(`${UI}.setScene(6)`);
+  await check('Einstellungsänderung behält den wieder gestellten Mittwoch', systemAlarm, '2027-01-13 05:04');
+  await page(`${UI}.setScene(0)`);
+  await check('Szene zurück: Mittwoch bleibt', systemAlarm, '2027-01-13 05:04');
+
+  title('Stopp erzwingen, danach App öffnen');
+  sh(`am force-stop ${PKG}`);
+  await sleep(2000);
+  console.log('  | nach Stopp erzwingen kennt Android: "' + systemAlarm() + '"');
+  sh(`am start -W -n ${PKG}/.MainActivity`);
+  await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
+  await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
   const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);

@@ -123,6 +123,8 @@ window.Sunrise={
     return true;
   },
   routine(){return routine},
+  /** V6-Vorschau oder -Einschlaflicht läuft: In der Android-App bleibt das Display so lange an. */
+  awake(on){try{alarmNative?.previewAwake?.(!!on)}catch{}},
   cancel(){
     try { alarmNative?.cancel(); } catch {}
     clearRun();
@@ -837,7 +839,10 @@ async function start(opts, trigger) {
   stage.hidden = false;
   const fullscreen = stage.requestFullscreen?.({navigationUI:'hide'}).catch(() => {});
   try {
-    try { await unlockAudio(); } catch (error) { if (!opts.alarm) throw error; } // Wecker darf auch ohne Audiofreigabe starten (Hinweis „Tippen“ erscheint)
+    // Wecker darf auch ohne Audiofreigabe starten (Hinweis „Tippen“ erscheint) und wartet höchstens 2 Sekunden darauf:
+    // Eine hängende Audiofreigabe darf Licht und Weckansicht nicht aufhalten.
+    try { await (opts.alarm ? Promise.race([unlockAudio(), new Promise(resolve => setTimeout(resolve, 2000))]) : unlockAudio()); }
+    catch (error) { if (!opts.alarm) throw error; }
     if (!alarmNative && (routine?.s.custom || (!routine && selected === 'custom'))) await loadCustom();
     await waitForRecordings();
   } catch (error) {

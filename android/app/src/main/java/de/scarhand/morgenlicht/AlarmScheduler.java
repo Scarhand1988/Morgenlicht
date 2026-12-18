@@ -55,8 +55,14 @@ final class AlarmScheduler {
             if (start > 0) selectSound(context, end);
             SharedPreferences saved = prefs(context);
             long plannedAt = saved.getLong("end", 0) == end ? saved.getLong("plannedAt", now) : now;
-            saved.edit().putLong("plannedAt", plannedAt).remove("failed").putLong("start", start).putLong("end", end)
-                    .putString("zone", java.time.ZoneId.systemDefault().getId()).apply();
+            SharedPreferences.Editor edit = saved.edit().putLong("plannedAt", plannedAt).remove("failed")
+                    .putLong("start", start).putLong("end", end)
+                    .putString("zone", java.time.ZoneId.systemDefault().getId());
+            // Wer den übersprungenen Tag (oder einen früheren) wieder stellt, hebt das Überspringen auf.
+            // Sonst schiebt die nächste Einstellungsänderung den Wecker erneut hinter diesen Tag.
+            long skipDay = saved.getLong("skipDay", 0);
+            if (skipDay != 0 && localDay(end) <= skipDay) edit.remove("skipDay");
+            edit.apply();
         } catch (RuntimeException error) {
             try { cancelAlarms(context); } catch (RuntimeException ignored) {}
             prefs(context).edit().clear().putBoolean("failed", true).apply();
@@ -281,9 +287,13 @@ final class AlarmScheduler {
         ringPrefs(context).edit().putLong("nextStart", after == null ? 0 : after[0])
                 .putLong("nextEnd", after == null ? 0 : after[1]).apply();
         if (schedule(context, next[0], next[1])) {
-            long day = java.time.Instant.ofEpochMilli(skipped).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay();
-            prefs(context).edit().putLong("skipDay", day).apply();
+            prefs(context).edit().putLong("skipDay", localDay(skipped)).apply();
         }
+    }
+
+    /** Lokale Tagesnummer (Tage seit 1970-01-01) eines Zeitpunkts in der aktuellen Zeitzone. */
+    static long localDay(long ms) {
+        return java.time.Instant.ofEpochMilli(ms).atZone(java.time.ZoneId.systemDefault()).toLocalDate().toEpochDay();
     }
 
     private static long skipUntil(Context context) {

@@ -78,6 +78,11 @@ public class MainActivity extends Activity {
     private ValueCallback<Uri[]> fileCallback;
     /** Die App wurde vom Wecker geöffnet und die Seite soll Licht und Ton starten. */
     private boolean alarmLaunch;
+    /**
+     * Gründe, das Display wach zu halten (FLAG_KEEP_SCREEN_ON): Weckansicht oder Einschlaflicht der Seite,
+     * Vorschau bzw. Einschlaflicht der V6-Oberfläche und – sofort, ohne auf die Seite zu warten – ein Start durch den Wecker.
+     */
+    private boolean stageAwake, previewAwake, alarmAwake;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -105,6 +110,14 @@ public class MainActivity extends Activity {
         settings.setCacheMode(WebSettings.LOAD_NO_CACHE);
 
         web.setWebViewClient(new WebViewClient() {
+            @Override
+            public void onPageStarted(WebView view, String url, android.graphics.Bitmap favicon) {
+                // Neu geladene Seite (z. B. Sprachwechsel): Wünsche der alten Seite verfallen, der Weckerstart nicht.
+                stageAwake = false;
+                previewAwake = false;
+                updateKeepScreenOn();
+            }
+
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
                 return loader.shouldInterceptRequest(request.getUrl());
@@ -155,8 +168,19 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new CalendarBridge(), "MorgenlichtKalender");
         web.addJavascriptInterface(new AlarmBridge(), "MorgenlichtAlarm");
         alarmLaunch = savedInstanceState == null && getIntent().hasExtra(AlarmScheduler.EXTRA_PHASE);
-        // Wecker verpasst (z. B. Handy war aus): nächsten Termin stellen, damit die Wiederholung weiterläuft
-        if (!alarmLaunch) AlarmScheduler.repair(this, false);
+        // Vom Wecker geöffnet: Display sofort wach halten, nicht erst, wenn die Seite fertig geladen hat
+        alarmAwake = alarmLaunch;
+        updateKeepScreenOn();
+        if (!alarmLaunch) {
+            if (AlarmScheduler.plannedEnd(this) > System.currentTimeMillis()) {
+                // Gestellten Wecker erneut beim System anmelden: Nach "Stopp erzwingen" oder einer Datenwiederherstellung
+                // kennt Android ihn sonst nicht mehr, obwohl die App ihn als gestellt anzeigt. Gleiche Zeiten: keine Änderung.
+                AlarmScheduler.restore(this);
+            } else {
+                // Wecker verpasst (z. B. Handy war aus): nächsten Termin stellen, damit die Wiederholung weiterläuft
+                AlarmScheduler.repair(this, false);
+            }
+        }
 
         hideSystemBars();
 
@@ -174,6 +198,8 @@ public class MainActivity extends Activity {
         setIntent(intent);
         if (intent.hasExtra(AlarmScheduler.EXTRA_PHASE)) {
             alarmLaunch = true;
+            alarmAwake = true;
+            updateKeepScreenOn();
             web.evaluateJavascript("window.morgenlichtAlarmLaunch&&window.morgenlichtAlarmLaunch()", null);
         }
     }
@@ -226,8 +252,24 @@ public class MainActivity extends Activity {
     // Absichtlich kein web.onPause(): Die Seite soll weiterlaufen, auch wenn die App kurz verdeckt ist.
 
     @Override
+    protected void onStop() {
+        super.onStop();
+        // Selbst verlassen (Ein/Aus-Taste, Startbildschirm): Der Weckerstart hält das Display nicht länger wach.
+        // Weckansicht und Vorschau melden sich über die Seite selbst ab.
+        alarmAwake = false;
+        updateKeepScreenOn();
+    }
+
+    private void updateKeepScreenOn() {
+        if (stageAwake || previewAwake || alarmAwake) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+    }
+
+    @Override
     protected void onDestroy() {
-        if (isFinishing()) {
+        // Aus "Zuletzt verwendet" weggewischt: Ein laufender Weckton bleibt beim Weck-Dienst. Dessen Knöpfe
+        // "Ausschalten" und "Schlummern" stellen danach den nächsten Termin; sonst ginge die Wiederholung verloren.
+        if (isFinishing() && !AlarmService.running()) {
             AlarmSound.stop();
             AlarmSound.vibrate(this, false);
         }
@@ -345,8 +387,19 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void keepAwake(boolean active) {
             runOnUiThread(() -> {
-                if (active) getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
-                else getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+                stageAwake = active;
+                // Weckansicht beendet: Auch der Weckerstart braucht das Display nicht mehr
+                if (!active) alarmAwake = false;
+                updateKeepScreenOn();
+            });
+        }
+
+        /** Vorschau oder Einschlaflicht der V6-Oberfläche läuft (true) bzw. ist beendet (false). */
+        @JavascriptInterface
+        public void previewAwake(boolean active) {
+            runOnUiThread(() -> {
+                previewAwake = active;
+                updateKeepScreenOn();
             });
         }
 

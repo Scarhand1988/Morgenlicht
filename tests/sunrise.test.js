@@ -195,3 +195,37 @@ test('Pure Light und 0 Prozent lösen keine spätere Verstärkung aus',()=>{
     assert.equal(mix.backup,0);
   }
 });
+
+test('Weckstart hält das Display auch bei hängender Audiofreigabe wach', {timeout: 5000}, async () => {
+  const src = fs.readFileSync('morgenlicht.js', 'utf8');
+  const vm = require('node:vm');
+  const awake = [];
+  const el = () => ({ classList: { remove() {} }, style: {}, dataset: {}, hidden: true, focus() {} });
+  const stage = el();
+  const now = Date.now();
+  const sandbox = {
+    Z, Date, Promise, Error, Number, Math, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 20)),
+    starting: false, currentRun: null, wake: '06:00', routine: null, selected: 'sea', resumeAvailable: false,
+    vibrate: false, canVibrate: false, sleepSound: false, scene: 'flat', dawnSound: true, snooze: '9', days: [1], message: '',
+    stage, frame: {}, document: { querySelectorAll: () => [] }, ui: () => null,
+    alarmNative: { keepAwake: v => awake.push(v) },
+    unlockAudio: () => new Promise(() => {}), waitForRecordings: async () => {},
+    stopWebSound() {}, stopSound() {}, paint() {}, closeStage() {}, exitFullscreen() {}, refreshHome() {},
+    t: x => x, setText() {}, saveRun() {}, render() {}, keepScreenOn: async () => {},
+    settingsNow: () => ({}), nativePlan: () => ({ end: now + 60000 }), sleepOnlyMinutes: () => 20,
+  };
+  vm.createContext(sandbox);
+  vm.runInContext(src.slice(src.indexOf('async function start('), src.indexOf('function fillChecklist(')), sandbox);
+  await vm.runInContext(`start({alarm:true, saved:{start:${now}, end:${now + 60000}}}, null)`, sandbox);
+  assert.deepEqual(awake, [true]);
+});
+
+test('V6-Vorschau und -Einschlaflicht halten das Display über die App wach', () => {
+  const ui = fs.readFileSync('sunrise/index.html', 'utf8');
+  const controller = fs.readFileSync('morgenlicht.js', 'utf8');
+  const preview = ui.slice(ui.indexOf('function preview('), ui.indexOf('function preview(') + 400);
+  const stop = ui.slice(ui.indexOf('function stop()'), ui.indexOf('demoEl.onclose'));
+  assert.match(preview, /host\?\.awake\?\.\(true\)/);
+  assert.match(stop, /host\?\.awake\?\.\(false\)/);
+  assert.match(controller, /awake\(on\)\{try\{alarmNative\?\.previewAwake\?\.\(!!on\)\}catch\{\}\}/);
+});
