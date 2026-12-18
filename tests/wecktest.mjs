@@ -166,6 +166,10 @@ if (sh('getprop ro.kernel.qemu').trim() !== '1' && sh('getprop ro.boot.qemu').tr
   throw new Error('Das ist kein Emulator. Abbruch, damit kein echtes Handy verstellt wird.');
 }
 await root();
+// Ohne Netz: Google Play Services lädt sonst neue Einstellungen nach und beendet sich dafür selbst
+// („ChimeraModuleLdr: Module config changed, forcing restart“). Android beendet dabei die App mit, weil ihre
+// WebView den Schriften-Dienst von Play Services nutzt. Der Wecktest braucht kein Netz.
+sh('svc wifi disable; svc data disable');
 adb('install', '-r', APK);
 const uid = /(?:userId|appId)=(\d+)/.exec(sh(`dumpsys package ${PKG}`))[1];
 sh(`pm grant ${PKG} android.permission.POST_NOTIFICATIONS`);
