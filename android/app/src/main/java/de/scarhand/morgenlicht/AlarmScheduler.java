@@ -53,7 +53,9 @@ final class AlarmScheduler {
             cancelAlarms(context);
             register(context, manager, start, end, now);
             if (start > 0) selectSound(context, end);
-            prefs(context).edit().remove("failed").putLong("start", start).putLong("end", end)
+            SharedPreferences saved = prefs(context);
+            long plannedAt = saved.getLong("end", 0) == end ? saved.getLong("plannedAt", now) : now;
+            saved.edit().putLong("plannedAt", plannedAt).remove("failed").putLong("start", start).putLong("end", end)
                     .putString("zone", java.time.ZoneId.systemDefault().getId()).apply();
         } catch (RuntimeException error) {
             try { cancelAlarms(context); } catch (RuntimeException ignored) {}
@@ -217,12 +219,26 @@ final class AlarmScheduler {
             SharedPreferences r = ringPrefs(context);
             r.edit().remove("nextStart").remove("nextEnd").apply();
             if (start > 0) {
+                // Vor der Zeitsynchronisation kann die Uhr beim Booten vor den
+                // Planungszeitpunkt zurückfallen. Dann den lokalen Termin erhalten.
+                java.time.ZoneId oldZone = java.time.ZoneId.of(previous);
+                long plannedAt = p.getLong("plannedAt", 0);
+                if (now < plannedAt) {
+                    long target = java.time.Instant.ofEpochMilli(end).atZone(oldZone)
+                            .withZoneSameLocal(zone).toInstant().toEpochMilli();
+                    if (target > now) {
+                        if (schedule(context, target - (end - start), target)) {
+                            p.edit().putLong("plannedAt", plannedAt).apply();
+                        }
+                        return;
+                    }
+                }
                 long[] next = nextFromWeekly(context, Math.max(now, skipUntil(context) - 1));
                 if (next != null) {
                     schedule(context, next[0], next[1]);
                     return;
                 }
-                long local = localDeadline(end, now, java.time.ZoneId.of(previous), zone);
+                long local = localDeadline(end, now, oldZone, zone);
                 schedule(context, local - (end - start), local);
                 return;
             }
