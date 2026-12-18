@@ -1803,7 +1803,7 @@
       const W = img.width*scale, H = img.height*scale;
       const light = p*p*(3-2*p), time = motion*12;
       c.save();
-      c.translate((w-W)*(id === 8 ? .67 : .5), (h-H)*.53);
+      c.translate((w-W)*(id === 8 ? .34 : .5), (h-H)*.53);
       c.scale(W/1000, H/1778);
       c.globalAlpha = .12 + .88*light;
       c.drawImage(img, 0, 0, 1000, 1778);
@@ -1819,7 +1819,7 @@
         c.fillRect(-r,-r,2*r,2*r);
         c.restore();
       }
-      const [x,y] = id === 7 ? [485,870] : id === 8 ? [166,932] : [325,1143];
+      const [x,y] = id === 7 ? [485,870] : id === 8 ? [321,772] : [325,1143];
       c.globalCompositeOperation = 'screen';
       glow(x,y,160+510*light,'#ffb34e',.44*light);
       c.globalAlpha = .16+.65*light;
@@ -1844,16 +1844,21 @@
           c.stroke();
         }
       } else if (id === 8) {
-        glow(925,1230,200,'#ff8324',.24+.045*Math.sin(time*5)+.028*Math.sin(time*9));
-        c.beginPath();
-        for (const [a,b] of [[0,0],[420,0],[790,85],[790,927],[710,950],[730,1300],[0,1360]])
-          c.lineTo(a,b);
-        c.clip();
-        c.fillStyle = '#fff';
-        for (let j=0;j<110;j++) {
+        // Offene Terrasse: Dunst über den Wolken und Dampf am Tassenrand.
+        glow(480+80*Math.sin(time*.16),961,470,'#ffd7af',light*.16,.18);
+        for (let j=0;j<24;j++) {
+          const v = (time*.21+j/24)%1;
+          const x = 328+v*(14*Math.sin(7*v-time*1.1)+6*Math.sin(12*v+time));
+          glow(x,1304-143*v,6+19*v,'#fff5ec',
+            (.04+.15*light)*Math.sin(Math.PI*v),1.55);
+        }
+        // Feine Eiskristalle im Gegenlicht, nur über dem Geländer.
+        c.fillStyle = '#fff1cb';
+        for (let j=0;j<52;j++) {
+          const v = (j*.618034+time*(.024+.003*(j%5)))%1;
+          c.globalAlpha = light*.62*Math.sin(Math.PI*v);
           c.beginPath();
-          c.arc((j*j*17+j*373)%853+32*Math.sin(time*.48+j),
-            ((j*523)+time*(36+(j*17)%53))%1370,1.4+j%4,0,Math.PI*2);
+          c.arc((j*373)%990+20*Math.sin(time*.45+j),540+445*v,1+j%3*.45,0,Math.PI*2);
           c.fill();
         }
       } else {
