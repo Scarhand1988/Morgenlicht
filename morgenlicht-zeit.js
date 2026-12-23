@@ -130,5 +130,20 @@
     return Math.max(0.02, Math.round(p * 100) / 100);
   }
 
-  return {setLanguage, MINUTE, pad2, parseTime, nextWake, plan, dayOffset, dayWord, fmtIn, daysSummary, greeting, phaseAt, nextDelay, backlight};
+  /** Mindestabstand zweier Bilder in bewegten Szenen: 20 Bilder pro Sekunde. */
+  const FRAME_MS = 50;
+  /** Läuft in diesem Abschnitt eine bewegte Szene? Pure Light (5) ist nur Farbe und braucht keinen Bildtakt. */
+  function animated(phase, scene, light) {
+    return !!light && scene !== 5 && ['sunrise', 'ring', 'snooze'].includes(phase);
+  }
+
+  const SNOOZE_DIM_MS = 4000;
+  /** Bildfortschritt beim Schlummern: sinkt weich von 1 auf 0.15 und bleibt dort. */
+  function snoozeLight(elapsed) {
+    if (!(elapsed < SNOOZE_DIM_MS)) return 0.15;
+    const x = Math.max(0, elapsed / SNOOZE_DIM_MS);
+    return 1 - 0.85 * x * x * (3 - 2 * x);
+  }
+
+  return {FRAME_MS, SNOOZE_DIM_MS, animated, snoozeLight, setLanguage, MINUTE, pad2, parseTime, nextWake, plan, dayOffset, dayWord, fmtIn, daysSummary, greeting, phaseAt, nextDelay, backlight};
 }));

@@ -10,6 +10,12 @@
   function dawnStart(start, end) {
     return Math.max(start, end - dawnLead);
   }
+  /** Lage des Alpenfotos (2:3, Horizont bei 1180 von 1536) im Vollbild: deckt die ganze Fläche ab. */
+  function alpineFrame(w, h) {
+    const W = Math.max(w, h / 1.5),
+      L = (h * 1180) / 1536;
+    return { W, L, top: L - (W * 1180) / 1024, left: (w - W) / 2 };
+  }
   const paths = [
     'meer',
     'regen',
@@ -94,7 +100,7 @@
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart };
+  const api = { soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

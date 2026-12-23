@@ -1757,14 +1757,43 @@
             c.stroke();
           }
         }
-        fill('#ffead0', 0.26 * smooth((p - 0.78) / 0.22));
+        if (full) daylight(c, w, h, L, smooth((p - 0.7) / 0.3));
       }
       if (!full) {
         fade(0, h * 0.68, '#071229ba', '#12172c00');
         fade(0.5 * h, h * 0.96, '#10182400', '#101824');
       }
     }
-    let motion = 0,
+    // Tageslicht am Ende des Sonnenaufgangs: blauer Himmel, warmer Horizont, heller Boden.
+// 'color-dodge' verstärkt die Farben des Fotos, statt sie mit einem Schleier grau zu überdecken.
+function daylight(c, w, h, L, k) {
+  if (!(k > 0)) return;
+  const layer = (mode, alpha, stops) => {
+    const g = c.createLinearGradient(0, 0, 0, h);
+    for (const [at, color] of stops) g.addColorStop(at, color);
+    c.globalCompositeOperation = mode;
+    c.globalAlpha = alpha * k;
+    c.fillStyle = g;
+    c.fillRect(0, 0, w, h);
+  };
+  const y = L / h;
+  c.save();
+  layer('color-dodge', 1, [
+    [0, '#8c8c80'],
+    [y * 0.6, '#6e6a62'],
+    [y, '#3a342c'],
+    [Math.min(1, y + 0.06), '#6a6052'],
+    [1, '#7a7060'],
+  ]);
+  layer('screen', 0.5, [
+    [0, '#3f78b8'],
+    [y * 0.7, '#8c86a0'],
+    [y, '#a87848'],
+    [1, '#2c2418'],
+  ]);
+  c.restore();
+}
+let motion = 0,
       drift = 0;
     function paint(el, p, i = el.id === 'scene' ? playing : current()) {
       motion =
@@ -1775,12 +1804,6 @@
       drift = 0.5 + 0.48 * Math.sin(motion * 1.25);
       if (i === 0) {
         alpine(el, p);
-        if (el.id !== 'sky' && p > 0.82) {
-          const c = el.getContext('2d');
-          c.fillStyle =
-            'rgba(255,235,198,' + 0.24 * ((p - 0.82) / 0.18) ** 2 + ')';
-          c.fillRect(0, 0, el.clientWidth, el.clientHeight);
-        }
       } else if (i === 6) rainWindow(el, p);
       else if (i >= 7) natureDawn(el, p, i);
       else landscape(el, p, i);
@@ -1956,18 +1979,18 @@
         el.height = 2 * h;
       }
       c.setTransform(2, 0, 0, 2, 0, 0);
-      const W = full ? Math.max(w, h * 0.633) : w,
-        L = full
-          ? h * 0.718
-          : Math.max(h * 0.835, Math.min(h * 0.89, 186 + w * 0.201)),
-        top = L - (W * 1180) / 1024,
-        left = (w - W) * 0.5;
+      const skyL = Math.max(h * 0.835, Math.min(h * 0.89, 186 + w * 0.201)),
+        { W, L, top, left } = full
+          ? audioPlan.alpineFrame(w, h)
+          : { W: w, L: skyL, top: skyL - (w * 1180) / 1024, left: 0 };
       const X = left + W * (0.498 + 0.016 * p),
         Y = L - W * (0.108 + (full ? 0.18 : 0.143) * p),
         R = W * 0.026;
       const clamp = (x) => Math.min(1, Math.max(0, x)),
         smooth = (x) => clamp(x) ** 2 * (3 - 2 * clamp(x)),
-        rise = smooth((p - 0.24) / 0.76);
+        rise = smooth((p - 0.24) / 0.76),
+      // Im Vollbild wird es am Ende Tag. Die Startseite behält den dunklen Verlauf für die Schrift.
+      day = full ? smooth((p - 0.7) / 0.3) : 0;
       let seed = 903,
         r = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
       function wash(color, a = 1) {
@@ -1976,10 +1999,10 @@
         c.fillRect(0, 0, w, h);
         c.globalAlpha = 1;
       }
-      function fade(y, z, stops) {
+      function fade(y, z, stops, a = 1) {
         let g = c.createLinearGradient(0, y, 0, z);
         for (let [n, color] of stops) g.addColorStop(n, color);
-        wash(g);
+        wash(g, a);
       }
       function glow(x, y, r, color, a) {
         let g = c.createRadialGradient(x, y, 0, x, y, r);
@@ -2001,7 +2024,7 @@
         [0.42, '#0e193895'],
         [0.76, '#150c2100'],
         [1, '#10182400'],
-      ]);
+      ], 1 - 0.8 * day);
       if (!full)
         fade(0.24 * h, 0.625 * h, [
           [0, '#11193500'],
@@ -2132,7 +2155,9 @@
         [0.45, '#10182460'],
         [0.83, '#101824ef'],
         [1, '#101824'],
-      ]);
+      ], full ? 0.75 * (1 - day) : 1);
+      // Das Alpenfoto ist am Himmel schon hell und braucht weniger Verstärkung
+      daylight(c, w, h, L, 0.42 * day);
     }
     let feedbackTimer;
     function notify(text) {

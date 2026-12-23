@@ -80,6 +80,12 @@ dialog#agendaDlg .agenda-sub{margin-top:4px;color:var(--muted)}
 #morningCanvas{position:absolute;inset:0;width:100%;height:100%;z-index:-1;pointer-events:none}
 .stage{isolation:isolate}
 .stage:not([data-phase=night]) .ring{color:#fff;text-shadow:0 2px 12px #111827}
-.stage:is([data-phase=ring],[data-phase=snooze]) .ring{background:#10182499;border-radius:26px;padding:20px}
+/* Klingeln: Uhr oben, Knöpfe unten, die Sonne in der Mitte bleibt frei */
+.stage:is([data-phase=ring],[data-phase=snooze]) .ring{display:flex;flex-direction:column;align-self:stretch;padding-top:clamp(12px,8vh,84px)}
+.stage .ring-date{margin-bottom:auto}
+.stage:is([data-phase=ring],[data-phase=snooze])::after{content:"";position:absolute;inset:0;z-index:-1;pointer-events:none;background:linear-gradient(#0b132673,#0b132600 36%,#0b132600 74%,#0b13265c)}
+.stage[data-bright]::after{content:none!important}
+.stage[data-bright]:not([data-phase=night]) .ring{color:#402111;text-shadow:none}
+@media (max-height:560px){.stage .greeting{font-size:22px}.stage .ring-time{font-size:56px}.stage .ring-date{font-size:15px}.stage .big{min-height:50px}}
 
 .stage .awake{background:#ffcf9f;color:#281a12;text-shadow:none}
