@@ -25,6 +25,7 @@ Ziel: herausfinden, ob der Browser-Wecker auf echten Handys eine ganze Nacht zuv
 | 11 | „Aufstehen“ gedrückt halten | Bild blendet in gut 1 Sekunde weich aus, Statusmeldung erscheint | | |
 | 11a | Echten Sonnenaufgang ansehen (nicht den Test) | Nebel, Wasser, Blüten und Dampf bewegen sich flüssig, Knöpfe reagieren sofort, Handy wird nicht heiß | | |
 | 11b | „Schlummern“ ansehen | Bild dimmt über 4 Sekunden, kein Helligkeitssprung | | |
+| 11c | Szene „Zen-Garten“ als echten Sonnenaufgang ansehen | Sonne steigt auf, Wasser, Laub und Nebel bewegen sich bis zum Schluss flüssig, kein Wechsel auf das stille Foto, Handy wird nicht heiß | | |
 
 ## Nachttest
 

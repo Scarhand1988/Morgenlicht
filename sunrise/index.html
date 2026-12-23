@@ -766,6 +766,7 @@
     <div id="sim"></div>
     <footer id="foot"></footer>
   </dialog>
+  <script src="leben.js"></script>
   <script>
     const cloneData = (value) => JSON.parse(JSON.stringify(value));
     const host = parent.Sunrise;
@@ -1809,6 +1810,13 @@ let motion = 0,
       else landscape(el, p, i);
     }
 
+    // Fehlt die Datei, bleibt es beim stillen Foto. Die Oberfläche des Weckers startet in jedem Fall.
+    const life = !window.SunriseLife ? { draw: () => null } : window.SunriseLife.create({
+      canvas: () => document.createElement('canvas'),
+      image: (url) => { const i = new Image(); i.src = url; return i; },
+      now: () => performance.now(),
+      warn: (text) => console.warn(text),
+    });
     // Koordinaten beziehen sich auf das Originalfoto, auch bei schmalem Display.
     function natureDawn(el, p, id) {
       const w = el.clientWidth, h = el.clientHeight;
@@ -1828,8 +1836,10 @@ let motion = 0,
       c.save();
       c.translate((w-W)*(id === 8 ? .34 : .5), (h-H)*.53);
       c.scale(W/1000, H/1778);
-      c.globalAlpha = .12 + .88*light;
-      c.drawImage(img, 0, 0, 1000, 1778);
+      // Kacheln und Startseite zeigen das Foto; nur die große Szene lebt.
+      const live = el.id === 'scene' || el.id === 'morningCanvas' ? life.draw(id, img, time, p) : null;
+      c.globalAlpha = live ? 1 : .12 + .88*light;
+      c.drawImage(live || img, 0, 0, 1000, 1778);
       function glow(x,y,r,color,strength,aspect=1) {
         c.save();
         c.translate(x,y);
@@ -1844,12 +1854,13 @@ let motion = 0,
       }
       const [x,y] = id === 7 ? [485,870] : id === 8 ? [321,772] : [325,1143];
       c.globalCompositeOperation = 'screen';
-      glow(x,y,160+510*light,'#ffb34e',.44*light);
+      if (!live) glow(x,y,160+510*light,'#ffb34e',.44*light);
       c.globalAlpha = .16+.65*light;
       if (id === 7) {
-        for (let j=0;j<3;j++)
+        if (!live) for (let j=0;j<3;j++)
           glow(320+160*j+90*Math.sin(time*.23+j),1140+j*14,305,'#ffeaca',.22-.14*light,.14);
-        c.fillStyle = '#ffe4de';
+        if (live) c.globalCompositeOperation = 'source-over';
+        c.fillStyle = live ? '#ffc9d6' : '#ffe4de';
         for (let j=0;j<15;j++) {
           const v = (time*(.038+j*.001)+j*.618)%1;
           c.beginPath();
@@ -1857,7 +1868,7 @@ let motion = 0,
             5,1.8+1.2*Math.sin(time+j),j+4*v,0,Math.PI*2);
           c.fill();
         }
-        for (let i=0;i<3;i++) {
+        if (!live) for (let i=0;i<3;i++) {
           const ring = (time*.53+i/3)%1;
           c.globalAlpha = light*(1-ring)*.65;
           c.strokeStyle = '#fff4d8';
