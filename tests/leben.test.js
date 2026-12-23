@@ -61,6 +61,17 @@ test('Grafikprogramme erwarten nur Werte, die leben.js auch liefert', () => {
   }
 });
 
+test('Regen am Fenster: Das Kaminfeuer brennt mit der Zeit, das Fenster bleibt davon getrennt', () => {
+  const { code } = SCENES[6], start = code.indexOf('vec3 hearth(');
+  assert.ok(start > 0, 'Kaminfeuer fehlt');
+  const hearth = code.slice(start, code.indexOf('void main()'));
+  assert.match(code.slice(code.indexOf('float blaze('), start), /\bt \*/, 'Flammen steigen mit der Zeit');
+  assert.match(hearth, /m\.g/, 'Flammen hinter dem Scheit');
+  assert.match(hearth, /m\.b/, 'Flamme vor dem Scheit');
+  const main = code.slice(code.indexOf('void main()'));
+  assert.ok(main.indexOf('hearth(') > 0 && main.indexOf('hearth(') < main.indexOf('return;'), 'Feuer auch außerhalb der Scheibe');
+});
+
 test('Beim Szenenwechsel wird der Grafikspeicher der alten Szene frei, ohne als Ausfall zu gelten', () => {
   const { life, state, canvas } = setup();
   life.draw(7, photo, 1, 1);
