@@ -1593,6 +1593,8 @@
       } else {
         let pic = images[id];
         if (!pic.naturalWidth) return;
+        const live = alive(el, id, pic, p);
+        if (live) pic = live;
         const W = full ? Math.max(w, h * 0.667) : w,
           H = 1.5 * W,
           base = [0, 0.645, 0.681, 0.59, 0.58][id],
@@ -1654,7 +1656,8 @@
           c.fill();
           c.restore();
         }
-        if (id === 1) {
+        // Startseite und stilles Foto: gezeichnete Wellenlinien statt echter Brandung.
+        if (id === 1 && !live) {
           for (let k = 0; k < 3; k++) {
             let u = (motion * 2 + k / 3) % 1;
             c.beginPath();
@@ -1733,7 +1736,7 @@
         if (id >= 2) {
           mist ||= vapor(true);
           for (let j = 0; j < 3; j++) {
-            c.globalAlpha = (id === 4 ? 0.57 : 0.28) * Math.sin(p * 2.7);
+            c.globalAlpha = (id !== 4 ? 0.28 : live ? 0.14 : 0.57) * Math.sin(p * 2.7);
             c.drawImage(
               mist,
               w * (-0.47 + drift * (0.19 + j * 0.12)),
@@ -1817,6 +1820,10 @@ let motion = 0,
       now: () => performance.now(),
       warn: (text) => console.warn(text),
     });
+    /** Kacheln und Startseite zeigen das Foto; nur die große Szene und der Weckbildschirm leben. null = stilles Foto. */
+    function alive(el, id, photo, p) {
+      return el.id === 'scene' || el.id === 'morningCanvas' ? life.draw(id, photo, motion * 12, p) : null;
+    }
     // Koordinaten beziehen sich auf das Originalfoto, auch bei schmalem Display.
     function natureDawn(el, p, id) {
       const w = el.clientWidth, h = el.clientHeight;
@@ -1836,8 +1843,7 @@ let motion = 0,
       c.save();
       c.translate((w-W)*(id === 8 ? .34 : .5), (h-H)*.53);
       c.scale(W/1000, H/1778);
-      // Kacheln und Startseite zeigen das Foto; nur die große Szene lebt.
-      const live = el.id === 'scene' || el.id === 'morningCanvas' ? life.draw(id, img, time, p) : null;
+      const live = alive(el, id, img, p);
       c.globalAlpha = live ? 1 : .12 + .88*light;
       c.drawImage(live || img, 0, 0, 1000, 1778);
       function glow(x,y,r,color,strength,aspect=1) {
@@ -1854,7 +1860,7 @@ let motion = 0,
       }
       const [x,y] = id === 7 ? [485,870] : id === 8 ? [321,772] : [325,1143];
       c.globalCompositeOperation = 'screen';
-      if (!live) glow(x,y,160+510*light,'#ffb34e',.44*light);
+      if (!live || id === 8) glow(x,y,160+510*light,'#ffb34e',.44*light);
       c.globalAlpha = .16+.65*light;
       if (id === 7) {
         if (!live) for (let j=0;j<3;j++)
@@ -1895,7 +1901,7 @@ let motion = 0,
           c.arc((j*373)%990+20*Math.sin(time*.45+j),540+445*v,1+j%3*.45,0,Math.PI*2);
           c.fill();
         }
-      } else {
+      } else if (!live) {
         // Wandernde Lichtstreifen im Gras und einzelne Halme im Wind.
         glow(490+260*Math.sin(time*.29),1370,560,'#ffbc58',light*.2,.2);
         c.strokeStyle = '#ffcb73';
@@ -1932,7 +1938,8 @@ let motion = 0,
       const ox = w - iw, oy = (h - ih) * 0.54;
       const rise = p * p * (3 - 2 * p);
       c.globalAlpha = 0.19 + 0.81 * rise;
-      c.drawImage(cabinPhoto, ox, oy, iw, ih);
+      const live = alive(el, 6, cabinPhoto, p);
+      c.drawImage(live || cabinPhoto, ox, oy, iw, ih);
       c.globalAlpha = 1;
       // Bewegte Tropfen nur auf der echten Fensterscheibe, nicht auf Kamin oder Möbeln.
       c.save();
@@ -1948,7 +1955,7 @@ let motion = 0,
       daylight.addColorStop(.52, 'rgba(255,215,169,' + (.13*rise*rise) + ')');
       daylight.addColorStop(1, 'rgba(217,222,230,0)');
       c.fillStyle = daylight; c.fillRect(0, 0, w, h);
-      for (let j = 1; j <= 38; j++) {
+      if (!live) for (let j = 1; j <= 38; j++) {
         const x = ox + (.07 + ((j * .618034) % 1) * .74) * iw;
         const y = oy + ((j * .414214 + motion * (.014 + j % 4 * .004)) % 1) * ih * .79;
         const r = .32 + (j % 5) * .13;

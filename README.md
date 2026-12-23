@@ -62,7 +62,18 @@ Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
 
 Alle sieben Szenen sind offline enthalten, einschließlich der schwedischen Seehütte mit Regen und Kamin. Pure Light beginnt ohne Szenenton.
 
-Der Zen-Garten ist eine „lebendige Szene“ (`sunrise/leben.js`): Wasser, Laub, Himmel und Sonne bewegen sich im Foto, berechnet auf dem Grafikchip. Fehlt der Grafikchip, fällt er aus oder ruckelt es dauerhaft, zeigt die App das stille Foto. Der Wecker hängt davon nie ab. Die Maske `sunrise/7m.webp` legt fest, was sich bewegt: Rot = Himmel, Grün = Laub, Blau = Wasser.
+Sechs Szenen sind „lebendig“ (`sunrise/leben.js`): Das Foto selbst bewegt sich, berechnet auf dem Grafikchip.
+
+| Szene | Was sich bewegt | Zusatzbilder |
+|---|---|---|
+| Tropenstrand | Wellen brechen, laufen auf den Sand und ziehen sich zurück | `1m.webp` |
+| Über den Wolken | langsamer Flug über das Wolkenmeer | – |
+| Regen am Fenster | nasse Scheibe, Tropfen laufen herunter | `6m.webp` |
+| Zen-Garten | Wasser, Laub, Himmel, Sonne und drei schwimmende Koi | `7m.webp`, `7x.webp` |
+| Winterhütte | Wolkenmeer zieht hinter dem Geländer vorbei | `8m.webp`, `8x.webp` |
+| Savanne | Sonne geht auf, Giraffen laufen, Gras im Wind | `9m.webp`, `9x.webp` |
+
+Bewegt wird nur der Weckbildschirm und die Vorschau; Startseite und Kacheln zeigen das stille Foto. Fehlt der Grafikchip, fällt er aus oder ruckelt es dauerhaft, zeigt die App das stille Foto. Scheitert eine Szene, laufen die anderen weiter. Der Wecker hängt davon nie ab. `m` steht für Maske (was sich bewegt), `x` für das Foto ohne die Teile, die sich davor bewegen; die Farben erklärt `leben.js`.
 Ein eigener Mix, Vibration oder eine ausdrücklich eingestellte Verstärkung des Naturtons können
 auch bei Pure Light aktiv sein. Unter „Morgenroutine“ findest du eigene
 Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung direkt in V6.
