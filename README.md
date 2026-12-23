@@ -61,6 +61,8 @@ Weckzeit stellt ihn. Anzeige und Schalter zeigen den Android-Systemalarm.
 Im Browser muss das Gerät entsperrt und die Seite geöffnet bleiben.
 
 Alle sieben Szenen sind offline enthalten, einschließlich der schwedischen Seehütte mit Regen und Kamin. Pure Light beginnt ohne Szenenton.
+
+Der Zen-Garten ist eine „lebendige Szene“ (`sunrise/leben.js`): Wasser, Laub, Himmel und Sonne bewegen sich im Foto, berechnet auf dem Grafikchip. Fehlt der Grafikchip, fällt er aus oder ruckelt es dauerhaft, zeigt die App das stille Foto. Der Wecker hängt davon nie ab. Die Maske `sunrise/7m.webp` legt fest, was sich bewegt: Rot = Himmel, Grün = Laub, Blau = Wasser.
 Ein eigener Mix, Vibration oder eine ausdrücklich eingestellte Verstärkung des Naturtons können
 auch bei Pure Light aktiv sein. Unter „Morgenroutine“ findest du eigene
 Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung direkt in V6.
