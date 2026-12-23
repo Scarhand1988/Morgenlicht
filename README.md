@@ -68,7 +68,7 @@ Sechs Szenen sind „lebendig“ (`sunrise/leben.js`): Das Foto selbst bewegt si
 |---|---|---|
 | Tropenstrand | Wellen brechen, laufen auf den Sand und ziehen sich zurück | `1m.webp` |
 | Über den Wolken | langsamer Flug über das Wolkenmeer | – |
-| Regen am Fenster | nasse Scheibe, Tropfen laufen herunter | `6m.webp` |
+| Regen am Fenster | nasse Scheibe, Tropfen laufen herunter, Feuer brennt im Kamin | `6m.webp` |
 | Zen-Garten | Wasser, Laub, Himmel, Sonne und drei schwimmende Koi | `7m.webp`, `7x.webp` |
 | Winterhütte | Wolkenmeer zieht hinter dem Geländer vorbei | `8m.webp`, `8x.webp` |
 | Savanne | Sonne geht auf, Giraffen laufen, Gras im Wind | `9m.webp`, `9x.webp` |

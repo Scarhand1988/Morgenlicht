@@ -290,7 +290,7 @@
       gl_FragColor = vec4(o, 1.);
     }`;
 
-  /* Regen am Fenster. 6m.webp: Rot = Fensterglas. */
+  /* Regen am Fenster. 6m.webp: Rot = Fensterglas, Grün = Flammen hinter dem Holzscheit, Blau = kleine Flamme davor. */
   const REGEN = `
     precision highp float;
     uniform sampler2D photo, mask;
@@ -353,10 +353,55 @@
       return step(.45, k) * smoothstep(.0, .22, f) * (1. - smoothstep(.22, .26, f)) * (1. - smoothstep(.02, .07, abs(x)));
     }
 
+    // Flammen: Rauschen steigt auf und frisst die Zungen nach oben hin aus. foot = Boden, tall = Höhe
+    float blaze(vec2 q, float foot, float tall, float seed) {
+      float up = (foot - q.y) / tall, y = q.y + t * 82.;
+      float x = q.x + (noise(vec2(y * .030, seed)) - .5) * 13. * clamp(up, 0., 1.2);
+      float n = .58 * noise(vec2(x * .15 + seed, y * .042)) + .30 * noise(vec2(x * .31, y * .095 + seed)) + .12 * noise(vec2(x * .62 + seed, y * .21));
+      float tongue = noise(vec2(x * .13 + seed, t * 1.7));
+      return .92 + (n - .5) * 2.1 * (.30 + min(up, .85)) - up * (1.40 - .75 * tongue) - 1.6 * max(up - .85, 0.);
+    }
+    vec3 ember(float v) {
+      vec3 c = mix(vec3(.72, .20, .02), vec3(1., .56, .10), smoothstep(.10, .42, v));
+      c = mix(c, vec3(1., .85, .42), smoothstep(.36, .74, v));
+      return mix(c, vec3(1., .97, .82), smoothstep(.70, 1.05, v));
+    }
+
+    // Kamin: m.g = hinter dem Scheit, m.b = kleine Flamme davor. Der Feuerschein flackert im Raum mit.
+    vec3 hearth(vec2 q, vec3 room, vec3 m) {
+      float flick = .6 * noise(vec2(t * 1.6, 3.)) + .4 * noise(vec2(t * 3.6, 9.)) - .5;
+      float warm = clamp((room.r - room.b) * 2.2, 0., 1.) * exp(-length(q - vec2(925., 1075.)) / 210.);
+      vec3 lit = room * (1. + .45 * flick * warm);
+      if (m.g + m.b < .01) return lit;
+
+      // Rückwand ohne die Flammen aus dem Foto, vom freien Rand links geholt
+      float right = clamp((q.x - 891.) / 50., 0., 1.);
+      vec3 back = vec3(0.);
+      for (int i = 0; i < 5; i++) back += texture2D(photo, vec2(892.5 + 1.2 * float(i), q.y + 5. * (float(i) - 2.)) / SIZE).rgb * .2;
+      back *= (1. + .30 * right) * (1. + .55 * flick);
+      float foot = 1060. + 36. * pow(clamp((941. - q.x) / 41., 0., 1.), 1.5);
+      float v = blaze(q, foot + 3., mix(20., 80., smoothstep(896., 946., q.x)), 5.) * smoothstep(895., 906., q.x);
+      vec3 fire = mix(back, ember(v - .22 * clamp((foot - q.y) / 90., 0., 1.)), smoothstep(.02, .36, v));
+      // Funken
+      for (int i = 0; i < 3; i++) {
+        float clock = t * .55 + float(i) * .37, turn = floor(clock), age = clock - turn, h = hash(vec2(turn, float(i) + 2.));
+        vec2 at = vec2(908. + 30. * h + 5. * sin(age * 9. + h * 6.), 1062. - 82. * age);
+        fire = mix(fire, vec3(1., .66, .30), (1. - smoothstep(.4, 1.5, length(q - at))) * (1. - age) * step(.4, h));
+      }
+      lit = mix(lit, fire, m.g);
+
+      // Kleine Flamme vor dem Scheit: das Foto selbst züngelt
+      vec2 lick = vec2((noise(vec2(q.y * .07 + t * 5.2, 21.)) - .5) * 7., (noise(vec2(q.x * .12, q.y * .06 + t * 4.4)) - .5) * 15.);
+      vec3 low = texture2D(photo, (q + lick * m.b) / SIZE).rgb * (1. + .5 * flick);
+      return mix(lit, low, m.b);
+    }
+
     void main() {
       vec2 q = uv * SIZE;
       vec3 room = texture2D(photo, uv).rgb;
-      float glass = texture2D(mask, uv).r;
+      vec3 m = texture2D(mask, uv).rgb;
+      float glass = m.r;
+      room = hearth(q, room, m);
       if (glass < .01) { gl_FragColor = vec4(room, 1.); return; }
 
       vec4 big = runs(q, 118., 1.), slim = runs(q + vec2(31., 0.), 67., 21.);
