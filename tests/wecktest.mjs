@@ -123,6 +123,7 @@ function explain() {
       /FSI|full.?screen.?intent/i.test(l) && /morgenlicht|FSI_|decision/i.test(l));
     console.log(ui.slice(-12).map((l) => '  | Oberfläche: ' + l.trim().slice(0, 300)).join('\n'));
     console.log('  | ' + sh(`appops get ${PKG} USE_FULL_SCREEN_INTENT`).trim().replace(/\n/g, ' '));
+    console.log('  | ' + currentFocus().trim().slice(0, 200));
     console.log('  | ' + sh('dumpsys power | grep -E "mWakefulness=|mHalInteractive"; dumpsys window policy | grep -iE "showing=|mIsShowing|secure="').trim().replace(/\n/g, ' '));
   } catch (error) { console.log('  Protokoll nicht lesbar: ' + error.message); }
 }
@@ -153,17 +154,25 @@ async function settleGoogle(quietMs = 30_000, maxMs = 120_000) {
   }
   console.log(`  | Google-Dienste ${Date.now() - since >= quietMs ? 'ruhig' : 'nicht zur Ruhe gekommen'} (Neustarts: ${restarts})`);
 }
+/* ---------- Fokus ---------- */
+/**
+ * Fenster, das jetzt den Fokus hat. Nicht "dumpsys window" ohne Zusatz lesen: Android 14 stellt dort nach einem Hänger
+ * den Zustand von damals voran, mit einer eigenen, veralteten Zeile mCurrentFocus.
+ */
+const currentFocus = () => sh('dumpsys window displays').split('\n').find((line) => line.includes('mCurrentFocus=')) || '';
 /**
  * Hängt eine fremde App des Emulators (meist der Startbildschirm nach dem Wechsel von Größe und Dichte), steht ihr
  * Dialog „… isn't responding“ vor der App und nimmt ihr den Fokus. Den schließen; einen Dialog der eigenen App nie.
  */
 function closeForeignAnr() {
-  const focus = sh('dumpsys window').split('\n').find((line) => line.includes('mCurrentFocus=')) || '';
+  const focus = currentFocus();
   if (!/Application Not Responding/.test(focus) || focus.includes(PKG)) return false;
   console.log('  | Systemdialog einer fremden App geschlossen: ' + focus.trim().slice(0, 200));
   sh('am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS');
   return true;
 }
+const appFocused = () => { const focus = currentFocus(); return focus.includes(PKG) && focus.includes('MainActivity'); };
+/* ---------- Ende Fokus ---------- */
 async function root() {
   try { adb('root'); } catch {}
   await sleep(3000);
@@ -223,9 +232,7 @@ try {
     }
   }
   // KEYCODE_BACK geht an das Android-Fenster, auch wenn kein HTML-Element fokussiert ist.
-  await check('App hat Eingabefokus', () => !closeForeignAnr() &&
-    sh('dumpsys window').split('\n').some(line =>
-      line.includes('mCurrentFocus=') && line.includes(PKG) && line.includes('MainActivity')), true);
+  await check('App hat Eingabefokus', () => !closeForeignAnr() && appFocused(), true);
   sh('input keyevent KEYCODE_BACK');
   await check('Zurück schließt nur die Morgenroutine', panelOpen, false);
   await check('V6 bleibt sichtbar', () => page("document.getElementById('sunrise').getBoundingClientRect().width > 0"), true);
