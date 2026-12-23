@@ -22,7 +22,9 @@ Ziel: herausfinden, ob der Browser-Wecker auf echten Handys eine ganze Nacht zuv
 | 8 | Weckzeit | Ton beginnt leise, Vibration (nur Android) | | |
 | 9 | Kurz auf „Aufstehen“ tippen | Nichts passiert (muss gehalten werden) | | |
 | 10 | „Schlummern“, warten | Klingelt nach der Schlummerzeit erneut | | |
-| 11 | „Aufstehen“ gedrückt halten | Wecker endet, Statusmeldung erscheint | | |
+| 11 | „Aufstehen“ gedrückt halten | Bild blendet in gut 1 Sekunde weich aus, Statusmeldung erscheint | | |
+| 11a | Echten Sonnenaufgang ansehen (nicht den Test) | Nebel, Wasser, Blüten und Dampf bewegen sich flüssig, Knöpfe reagieren sofort, Handy wird nicht heiß | | |
+| 11b | „Schlummern“ ansehen | Bild dimmt über 4 Sekunden, kein Helligkeitssprung | | |
 
 ## Nachttest
 

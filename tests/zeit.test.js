@@ -191,3 +191,25 @@ test('Hintergrundbeleuchtung: Sonnenaufgang fährt hoch, Klingeln voll, sonst Sy
   assert.equal(Z.backlight('sunrise', 0.8, false), -1);
   assert.equal(Z.backlight('ring', 1, false), -1);
 });
+
+test('Bildtakt: bewegte Szenen laufen in Sonnenaufgang und Klingeln flüssig, sonst nicht', () => {
+  assert.ok(Z.FRAME_MS <= 50, 'mindestens 20 Bilder pro Sekunde');
+  for (const phase of ['sunrise', 'ring', 'snooze']) assert.equal(Z.animated(phase, 0, true), true);
+  for (const phase of ['night', 'sunset', 'done', null, undefined]) assert.equal(Z.animated(phase, 0, true), false);
+  assert.equal(Z.animated('sunrise', 5, true), false); // Pure Light hat keine Bewegung
+  assert.equal(Z.animated('sunrise', 0, false), false); // Licht aus
+});
+
+test('Schlummern dimmt das Bild weich auf 15 Prozent und bleibt dort', () => {
+  assert.equal(Z.snoozeLight(0), 1);
+  assert.equal(Z.snoozeLight(Z.SNOOZE_DIM_MS), 0.15);
+  assert.equal(Z.snoozeLight(10 * MIN), 0.15);
+  let last = 1;
+  for (let ms = 50; ms <= Z.SNOOZE_DIM_MS; ms += 50) {
+    const value = Z.snoozeLight(ms);
+    assert.ok(value <= last && last - value < 0.03, 'kein Sprung bei ' + ms);
+    last = value;
+  }
+  // Nach einem Neustart der Seite ist der Beginn unbekannt: gleich gedimmt
+  assert.equal(Z.snoozeLight(NaN), 0.15);
+});

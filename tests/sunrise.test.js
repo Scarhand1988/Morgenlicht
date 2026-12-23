@@ -1,7 +1,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
-const { resolve, schedule, paths, dawnStart } = require('../sunrise/plan.js');
+const { resolve, schedule, paths, dawnStart, alpineFrame } = require('../sunrise/plan.js');
 const Z = require('../morgenlicht-zeit.js');
 const profile = () => ({
   s: { light: true, duration: 20, volume: 60, backup: 0 },
@@ -207,7 +207,7 @@ test('Weckstart hält das Display auch bei hängender Audiofreigabe wach', {time
     Z, Date, Promise, Error, Number, Math, setTimeout: (fn, ms) => setTimeout(fn, Math.min(ms, 20)),
     starting: false, currentRun: null, wake: '06:00', routine: null, selected: 'sea', resumeAvailable: false,
     vibrate: false, canVibrate: false, sleepSound: false, scene: 'flat', dawnSound: true, snooze: '9', days: [1], message: '',
-    stage, frame: {}, document: { querySelectorAll: () => [] }, ui: () => null,
+    stage, frame: {}, fadeTimer: 0, document: { querySelectorAll: () => [] }, ui: () => null,
     alarmNative: { keepAwake: v => awake.push(v) },
     unlockAudio: () => new Promise(() => {}), waitForRecordings: async () => {},
     stopWebSound() {}, stopSound() {}, paint() {}, closeStage() {}, exitFullscreen() {}, refreshHome() {},
@@ -297,4 +297,79 @@ test('In der Android-App meldet die Seite keinen Service Worker an und räumt al
   const js = fs.readFileSync('morgenlicht.js', 'utf8');
   const block = js.slice(js.indexOf('if (alarmNative) {\n  // In der Android-App'.replace('\n', js.includes('\r\n') ? '\r\n' : '\n')));
   assert.match(block, /^if \(alarmNative\) \{[\s\S]*?unregister\(\)[\s\S]*?\} else if \('serviceWorker' in navigator/);
+});
+
+test('Alpenfoto füllt jedes Handyformat ohne Kante oben oder unten', () => {
+  for (const [w, h] of [[412, 915], [360, 640], [390, 844], [320, 568], [800, 1280], [915, 412]]) {
+    const f = alpineFrame(w, h);
+    assert.ok(f.top <= 0.5, `oben offen bei ${w}x${h}`);
+    assert.ok(f.top + f.W * 1.5 >= h - 0.5, `unten offen bei ${w}x${h}`);
+    assert.ok(f.left <= 0.5 && f.left + f.W >= w - 0.5, `seitlich offen bei ${w}x${h}`);
+  }
+});
+
+const stageSandbox = (extra) => {
+  const vm = require('node:vm');
+  const src = fs.readFileSync('morgenlicht.js', 'utf8');
+  const box = vm.createContext({ Z, Date, Math, performance, ...extra });
+  return { box, src, run: (code) => vm.runInContext(code, box) };
+};
+
+test('Echter Wecker zeichnet den Sonnenaufgang flüssig statt sekündlich', () => {
+  let queued = null, draws = 0;
+  const { src, run } = stageSandbox({
+    currentRun: { phase: 'sunrise' }, stillMotion: { matches: false },
+    routine: { s: { light: true } }, activeMix: () => ({ scene: 0 }),
+    requestAnimationFrame: (fn) => { queued = fn; return 1; },
+    drawStage() { draws++; if (draws === 3) throw new Error('Zeichenfehler'); },
+  });
+  run(src.slice(src.indexOf('let stageFrame'), src.indexOf('/** Ende Bildtakt */')));
+  run('animateStage()');
+  // Eine Sekunde bei 60 Hz
+  for (let i = 0; i < 60; i++) { const fn = queued; queued = null; fn(1000 + i * 1000 / 60); }
+  assert.ok(draws >= 19 && draws <= 31, `${draws} Bilder pro Sekunde`);
+  // Ein Zeichenfehler hält den Takt nicht an, das Ende des Weckers schon
+  run('currentRun = null');
+  const fn = queued; queued = null; fn(3000);
+  assert.equal(queued, null);
+});
+
+test('Aufstehen blendet weich aus, ein neuer Start oder Verdecken beendet das sofort', () => {
+  const calls = [];
+  let timer = null;
+  const stage = {
+    hidden: false, inert: false, dataset: { phase: 'ring' }, classList: { remove() {} },
+    animate: () => ({ cancel: () => calls.push('cancel') }),
+  };
+  const frame = { inert: true };
+  const { src, run } = stageSandbox({
+    stage, frame, document: { hidden: false }, stillMotion: { matches: false },
+    setTimeout: (fn) => { timer = fn; return 1; }, clearTimeout: () => { timer = null; },
+    setBacklight: (v) => calls.push(v), alarmNative: { keepAwake: (v) => calls.push(v) }, exitFullscreen() {},
+  });
+  run(src.slice(src.indexOf('let fadeTimer'), src.indexOf('/** Android-App: nach dem Wecken')));
+  run('fadeStage()');
+  assert.equal(stage.hidden, false);
+  assert.equal(stage.inert, true);
+  assert.equal(frame.inert, false, 'App ist sofort bedienbar');
+  assert.deepEqual(calls, []);
+  timer();
+  assert.equal(stage.hidden, true);
+  assert.equal(stage.inert, false);
+  assert.deepEqual(calls, ['cancel', -1, false]);
+
+  // Verspätet sich das erste Bild, wird die Animation nicht abgeschnitten: Ihr Ende schließt die Ansicht
+  stage.hidden = false;
+  run('fadeStage();fade.onfinish()');
+  assert.equal(stage.hidden, true);
+  assert.equal(timer, null);
+
+  stage.hidden = false; calls.length = 0;
+  run('fadeStage();closeStage()');
+  assert.equal(stage.hidden, true);
+  assert.equal(timer, null);
+
+  stage.hidden = false;
+  run('document.hidden = true;fadeStage()');
+  assert.equal(stage.hidden, true, 'verdeckt: ohne Ausblenden schließen');
 });

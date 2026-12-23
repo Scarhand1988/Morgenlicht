@@ -23,6 +23,7 @@ const fmtTime = new Intl.DateTimeFormat(LANG.locale, {hour:'2-digit', minute:'2-
 const fmtDate = new Intl.DateTimeFormat(LANG.locale, {weekday:'long', day:'numeric', month:'long'});
 const canVibrate = typeof navigator.vibrate === 'function';
 const canWakeLock = 'wakeLock' in navigator;
+const stillMotion = matchMedia('(prefers-reduced-motion: reduce)');
 const SET_KEY = 'morgenlicht';
 const RUN_KEY = 'morgenlicht-run';
 const SOUNDS = ['sea', 'forest', 'rain', 'brook', 'river', 'nightingale', 'frogs', 'storm', 'custom'];
@@ -555,6 +556,7 @@ function snoozeAlarm() {
   run.ringing = false;
   run.ringCount++;
   run.snoozeUntil = until;
+  run.snoozedAt = Date.now();
   stopSound();
   stopVibration();
   updateAudioHint();
@@ -613,17 +615,14 @@ function render() {
   if (phase === 'done') { finish('sleepdone'); return; }
   if (phase !== run.phase) enterPhase(run, phase, now);
   if (!currentRun) return;
-  setBacklight(Z.backlight(phase, phase === 'sunrise' ? (now - run.start) / (run.end - run.start) : 1, routine ? routine.s.light : lightOn));
-  if (phase === 'sunset') paint(0.5 * (1 - (now - run.sleepStart) / (run.sleepEnd - run.sleepStart)));
-  else if (phase === 'night') paint(0);
-  else if (phase === 'sunrise') {
-    startDawnWhenDue(run, now);
-    const progress = (now - run.start) / (run.end - run.start);
-    if(!drawRoutine(progress))run.scene === 'sun' ? paintScene(progress) : paint(progress);
-  } else if(phase==='ring' && routine){
-    if(!drawRoutine(1))paint(routine.s.light?1:0);
-  } else if(phase==='snooze' && routine)paint(0);
-  else paint(1);
+  // Beim Schlummern erst das Bild abdunkeln, dann die Beleuchtung an das System zurückgeben: kein sichtbarer Sprung
+  const dimming = phase === 'snooze' && now - run.snoozedAt < Z.SNOOZE_DIM_MS;
+  setBacklight(Z.backlight(dimming ? 'ring' : phase, phase === 'sunrise' ? (now - run.start) / (run.end - run.start) : 1, routine ? routine.s.light : lightOn));
+  if (phase === 'sunrise') startDawnWhenDue(run, now);
+  // Pure Light ist beim Klingeln fast weiß und braucht dunkle Schrift
+  stage.toggleAttribute('data-bright', phase === 'ring' && !!routine?.s.light && activeMix().scene === 5 && brightness() > 0.5);
+  drawStage(run, phase, now);
+  if (!stageFrame) animateStage();
   updateTexts(run, phase, now);
   if (run.preview && now >= (run.ringSince || Infinity) + 20000) { finish('preview'); return; }
   if (phase === 'ring' && run.ringing && !run.preview && now - run.ringSince >= AUTO_SNOOZE_MS) {
@@ -634,6 +633,35 @@ function render() {
   }
   tickTimer = setTimeout(render, Z.nextDelay(run, phase, now));
 }
+/** Licht und Szene für diesen Augenblick zeichnen */
+function drawStage(run, phase, now) {
+  if (phase === 'sunset') paint(0.5 * (1 - (now - run.sleepStart) / (run.sleepEnd - run.sleepStart)));
+  else if (phase === 'night') paint(0);
+  else if (phase === 'sunrise') {
+    const progress = (now - run.start) / (run.end - run.start);
+    if(!drawRoutine(progress))run.scene === 'sun' ? paintScene(progress) : paint(progress);
+  } else if(phase==='ring' && routine){
+    if(!drawRoutine(1))paint(routine.s.light?1:0);
+  } else if(phase==='snooze' && routine){
+    if(!drawRoutine(Z.snoozeLight(now-run.snoozedAt)))paint(0);
+  } else paint(1);
+}
+/* Bildtakt: Die Uhr des Weckers (render) läuft sekündlich, die Szene bewegt sich dazwischen flüssig weiter.
+   Der Takt zeichnet nur. Er startet und beendet nichts und ruht von selbst, wenn die Seite verdeckt ist. */
+let stageFrame = 0, stageDrawn = 0, stageGap = 0;
+function animateStage(ms) {
+  stageFrame = 0;
+  const run = currentRun;
+  if (!run || stillMotion.matches || !routine || !Z.animated(run.phase, activeMix().scene, routine.s.light)) return;
+  stageFrame = requestAnimationFrame(animateStage);
+  if (!(ms - stageDrawn >= stageGap)) return;
+  stageDrawn = ms;
+  const began = performance.now();
+  try { drawStage(run, run.phase, Date.now()); } catch {}
+  // Langsame Geräte zeichnen seltener, damit die Knöpfe immer sofort reagieren
+  stageGap = Math.max(Z.FRAME_MS, 3 * (performance.now() - began)) - 5;
+}
+/** Ende Bildtakt */
 
 /* ---------- Display wach halten ---------- */
 let backlightLevel = null;
@@ -747,7 +775,22 @@ function loadSavedRun() {
 function exitFullscreen() {
   if (document.fullscreenElement === stage) void document.exitFullscreen().catch(() => {});
 }
+let fadeTimer = 0, fade = null;
+/** Nach dem Aufstehen: Das Bild blendet weich aus, die App darunter ist sofort bedienbar. */
+function fadeStage() {
+  if (document.hidden || stillMotion.matches || !stage.animate) { closeStage(); return; }
+  frame.inert = false;
+  stage.inert = true;
+  fade = stage.animate([{opacity:1}, {opacity:0}], {duration:1600, easing:'ease-in-out', fill:'forwards'});
+  fade.onfinish = closeStage;
+  fadeTimer = setTimeout(closeStage, 3000); // falls die Animation nie fertig wird
+}
 function closeStage() {
+  clearTimeout(fadeTimer);
+  fadeTimer = 0;
+  fade?.cancel();
+  fade = null;
+  stage.inert = false;
   setBacklight(-1);
   alarmNative?.keepAwake?.(false);
   stage.hidden = true;
@@ -810,7 +853,7 @@ function finish(reason) {
   if (screenLock) void screenLock.release().catch(() => {});
   screenLock = null;
   stopScreenFallback();
-  closeStage();
+  if (reason === 'awake') fadeStage(); else closeStage();
   updateAudioHint();
   if (!run.preview && !run.sleepOnly) { clearRun(); planNextAlarm(reason, run); }
   const now = Date.now();
@@ -837,6 +880,7 @@ function finish(reason) {
 async function start(opts, trigger) {
   if (starting || currentRun || !Z.parseTime(wake)) return;
   starting = true;
+  if (fadeTimer) closeStage();
   ui()?.interrupt();
   for(const dialog of document.querySelectorAll('dialog[open]'))dialog.close();
   frame.inert=true;
@@ -1158,6 +1202,7 @@ stage.addEventListener('click', event => {
   toggleControls();
 });
 document.addEventListener('visibilitychange', () => {
+  if (fadeTimer) closeStage();
   if (!currentRun) { if (!document.hidden) refreshHome(); return; }
   if (document.hidden) { if (isAlarmRun()) currentRun.wasHidden = true; return; }
   render();
