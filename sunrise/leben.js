@@ -59,6 +59,12 @@
         vec4 k = koi(q, float(i));
         col = mix(col, k.rgb * .92 + col * .16, k.a * pond * (.95 - .45 * glare));
       }
+      float age = fract(t / 7.3);
+      vec2 origin = vec2(680. + 105. * sin(floor(t / 7.3) * 2.4), 1410.);
+      float radius = length((q - origin) * vec2(1.,1.65));
+      float ripple = abs(radius - age * 135.);
+      col += vec3(.105,.14,.15) * pond * (1.-smoothstep(.5,3.,ripple))
+             * smoothstep(0.,.09,age) * (1.-smoothstep(.35,.9,age));
       return col;
     }
     void main() {
@@ -419,7 +425,7 @@
       float soft = 3.6 * (1. - lane);
       vec3 view = .28 * shot(at) + .18 * (shot(at + vec2(soft, soft * .6)) + shot(at + vec2(-soft, soft)) + shot(at + vec2(soft * .5, -soft)) + shot(at - vec2(soft, soft * .4)));
       float rain = fall(q, 21., 2.3, 3.) * .55 + fall(q + 9., 12., 1.7, 9.) * .35;
-      view += vec3(.62, .72, .84) * rain * .16;
+      view += vec3(.62, .72, .84) * rain * (.15 + .055 * sin(t * .29) + .025 * sin(t * .71));
       view = mix(view, view * .93 + vec3(.052, .062, .074), 1. - lane);
       view += vec3(.05, .06, .07) * smoothstep(.62, .85, f1) * (1. - lane);
       view *= 1. + .10 * lane;
@@ -467,6 +473,10 @@
         c *= 1. + (lit - .5) * .34 * near;
         o = mix(o, c, m);
       }
+      vec2 flakes = (q - vec2(12.*t + 8.*sin(t*.72), 49.*t)) / 65.;
+      float seed = hash(floor(flakes));
+      float flake = length(fract(flakes) - vec2(.15 + seed*.7,.15 + .7*fract(seed*29.)));
+      o += vec3(.45) * (1.-smoothstep(.005,.033,flake)) * smoothstep(.47+.23*sin(t*.17),.95,seed);
       float light = p * p * (3. - 2. * p);
       gl_FragColor = vec4(mix(vec3(.028, .067, .145), o, .12 + .88 * light), 1.);
     }`;

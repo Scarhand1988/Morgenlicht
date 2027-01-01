@@ -32,22 +32,32 @@
   }
 
   /** Nächster Weckzeitpunkt nach `now` (ms), nur an den gewählten Wochentagen (0 = Sonntag). */
-  function nextWake(value, activeDays, now, times) {
+  function nextWake(value, activeDays, now, times, rules = {}) {
     if (!parseTime(value)) throw new RangeError('Ungültige Weckzeit: ' + value);
-    for (let offset = 0; offset <= 7; offset++) {
-      const target = new Date(now);
+    const first = new Date(now);
+    if (/^\d{4}-\d{2}-\d{2}$/.test(rules.pause || '')) {
+      const resume = new Date(rules.pause + 'T12:00:00');
+      resume.setDate(resume.getDate()+1);
+      if (resume > first) first.setTime(+resume);
+    }
+    const holidays = new Set(rules.holidays || []);
+    for (let offset = 0; offset <= 14 + 7 * holidays.size; offset++) {
+      const target = new Date(first);
       target.setDate(target.getDate() + offset);
       // Eigene Zeit für diesen Wochentag, sonst die Standard-Weckzeit
-      const [hour, minute] = parseTime(times && times[target.getDay()]) || parseTime(value);
+      const date = [target.getFullYear(),pad2(target.getMonth()+1),pad2(target.getDate())].join('-');
+      const once = date === rules.onceDate && parseTime(rules.onceTime);
+      if (date === rules.skip || (!once && holidays.has(date))) continue;
+      const [hour, minute] = once || parseTime(times && times[target.getDay()]) || parseTime(value);
       target.setHours(hour, minute, 0, 0);
-      if (+target > now && (!activeDays.length || activeDays.includes(target.getDay()))) return +target;
+      if (+target > now && (once || !activeDays.length || activeDays.includes(target.getDay()))) return +target;
     }
     return now + DAY;
   }
 
   /** Lichtbeginn, Weckzeit und Einschlaflicht für eine Nacht. Minutenangaben in `settings`. */
   function plan(settings, now) {
-    const end = nextWake(settings.wake, settings.days, now, settings.times);
+    const end = nextWake(settings.wake, settings.days, now, settings.times, settings.rules);
     let start = end - settings.lead * MINUTE;
     const shortened = start < now;
     if (shortened) start = now;

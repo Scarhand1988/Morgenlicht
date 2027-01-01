@@ -59,6 +59,20 @@ public class AlarmService extends Service {
     };
     private final Runnable timeout = this::onTimeout;
 
+    private final Runnable delayedTone = () -> {
+        synchronized (AlarmService.class) {
+            SharedPreferences r = AlarmScheduler.ringPrefs(this);
+            if (instance == this && !muted(r) && !ringStarted) startRing(r);
+        }
+    };
+    private final Runnable safetyTone = () -> {
+        synchronized (AlarmService.class) {
+            SharedPreferences r = AlarmScheduler.ringPrefs(this);
+            if (instance != this || muted(r)) return;
+            if (!AlarmSound.systemTone(this,Math.max(.4f,r.getFloat("volume",.8f)))) startRing(r);
+        }
+    };
+
     private void onTimeout() {
         // Die Seite schlummert nach derselben Zeit selbst. Reagiert sie nicht (eingefroren), übernimmt der Dienst.
         if (pageAttached && !timeoutExtended) {
@@ -70,9 +84,9 @@ public class AlarmService extends Service {
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
         int count = r.getInt("autoSnoozes", 0);
         AlarmSound.stop();
-        if (count < AUTO_SNOOZE_MAX) {
+        if (count < AUTO_SNOOZE_MAX && AlarmScheduler.canSnooze(this)) {
             r.edit().putInt("autoSnoozes", count + 1).apply();
-            AlarmScheduler.snooze(this);
+            if (!AlarmScheduler.snooze(this)) AlarmScheduler.followUp(this);
         } else {
             r.edit().putInt("autoSnoozes", 0).apply();
             AlarmScheduler.followUp(this);
@@ -129,7 +143,12 @@ public class AlarmService extends Service {
 
         SharedPreferences r = AlarmScheduler.ringPrefs(this);
         synchronized (AlarmService.class) {
-            if (!muted(r) && instance == this && (!ringStarted || !AlarmSound.audible())) startRing(r);
+            if (!muted(r) && instance == this && (!ringStarted || !AlarmSound.audible())) {
+                if (r.getBoolean("preBuzz",false) && r.getBoolean("vibrate",false) && !AlarmSound.audible())
+                    handler.postDelayed(delayedTone,3000L);
+                else startRing(r);
+                if (r.getBoolean("safety",false)) handler.postDelayed(safetyTone,300_000L);
+            }
         }
         if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
         timeoutExtended = false;
@@ -200,8 +219,8 @@ public class AlarmService extends Service {
                 .setCategory(Notification.CATEGORY_ALARM)
                 .setVisibility(Notification.VISIBILITY_PUBLIC)
                 .setOngoing(true)
-                .addAction(new Notification.Action.Builder(null, german ? "Ausschalten" : "Turn off", dismiss).build())
-                .addAction(new Notification.Action.Builder(null, german ? "Schlummern" : "Snooze", snooze).build());
+                .addAction(new Notification.Action.Builder(null, german ? "Ausschalten" : "Turn off", dismiss).build());
+        if (AlarmScheduler.canSnooze(this)) builder.addAction(new Notification.Action.Builder(null, german ? "Schlummern" : "Snooze", snooze).build());
 
         // Die App (Licht, Weckbildschirm) gibt es erst nach dem ersten Entsperren
         if (AlarmScheduler.unlocked(this)) {
@@ -216,6 +235,8 @@ public class AlarmService extends Service {
     }
 
     private void shutdown() {
+        handler.removeCallbacks(delayedTone);
+        handler.removeCallbacks(safetyTone);
         handler.post(() -> {
             handler.removeCallbacks(timeout);
             handler.removeCallbacks(watchdog);
@@ -230,6 +251,8 @@ public class AlarmService extends Service {
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(delayedTone);
+        handler.removeCallbacks(safetyTone);
         handler.removeCallbacks(timeout);
         handler.removeCallbacks(watchdog);
         synchronized (AlarmService.class) {

@@ -162,6 +162,10 @@ final class AlarmSound {
         for (String path : new String[]{"sounds/meer.wav", "sounds/regen.wav", "sounds/wald.wav"}) {
             if (play(context, path, level, now, now + 30_000, 0.1) && audible()) return true;
         }
+        return systemTone(context,level);
+    }
+
+    static synchronized boolean systemTone(Context context, double level) {
         stopPlayer();
         try {
             android.net.Uri uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(context, android.media.RingtoneManager.TYPE_ALARM);
@@ -266,7 +270,7 @@ final class AlarmSound {
                 } catch (IllegalStateException ignored) {
                     return;
                 }
-                if (p < 1) handler.postDelayed(this, STEP_MS);
+                if (p < 1) handler.postDelayed(this, span > 120_000 && p < .8 ? 1_000L : STEP_MS);
             }
         };
         handler.postDelayed(ramp, STEP_MS);

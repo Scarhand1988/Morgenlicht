@@ -52,7 +52,14 @@ final class AlarmScheduler {
             }
             cancelAlarms(context);
             register(context, manager, start, end, now);
-            if (start > 0) selectSound(context, end);
+            if (start > 0) {
+                selectSound(context, end);
+                SharedPreferences ring = ringPrefs(context);
+                int day = java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault()).getDayOfWeek().getValue();
+                int vol = ring.getInt(day >= 6 ? "weekend" : "weekday", -1);
+                if (vol >= 0) ring.edit().putFloat("volume", vol / 100f).apply();
+                ring.edit().putInt("used",0).putInt("autoSnoozes",0).apply();
+            }
             SharedPreferences saved = prefs(context);
             long plannedAt = saved.getLong("end", 0) == end ? saved.getLong("plannedAt", now) : now;
             SharedPreferences.Editor edit = saved.edit().putLong("plannedAt", plannedAt).remove("failed")
@@ -333,6 +340,14 @@ final class AlarmScheduler {
     }
 
     /** Geplante Weckzeit oder 0. */
+    static boolean protectWake(Context context) {
+        SharedPreferences p = prefs(context);
+        long now = System.currentTimeMillis(), end = p.getLong("end", 0);
+        long start = p.getLong("start", 0);
+        return AlarmService.running() || (end > 0 && now <= end + LATE_RING_MS
+                && (start == 0 || now >= start - 60_000L));
+    }
+
     static long plannedEnd(Context context) {
         return prefs(context).getLong("end", 0);
     }
@@ -367,9 +382,22 @@ final class AlarmScheduler {
     }
 
     /** Schlummern ohne Seite: in ein paar Minuten noch einmal klingeln (ohne Licht). */
+    static boolean canSnooze(Context context) {
+        SharedPreferences r = ringPrefs(context);
+        int limit = r.getInt("max", -1);
+        return limit < 0 || r.getInt("used",0) < limit;
+    }
+
+    static synchronized boolean snoozeUntil(Context context, long until) {
+        if (!canSnooze(context) || !schedule(context,0,until)) return false;
+        SharedPreferences r = ringPrefs(context);
+        r.edit().putInt("used",r.getInt("used",0)+1).apply();
+        return true;
+    }
+
     static boolean snooze(Context context) {
         int minutes = ringPrefs(context).getInt("snooze", 9);
-        return schedule(context, 0, System.currentTimeMillis() + minutes * 60_000L);
+        return snoozeUntil(context, System.currentTimeMillis() + minutes * 60_000L);
     }
 
     /** Wecker ohne Seite beendet: nächsten Wiederholungstermin anmelden, sonst alles abmelden. */
@@ -425,12 +453,24 @@ final class AlarmScheduler {
             int lead = Math.max(0, w.optInt("lead", 0));
             java.time.ZoneId zone = java.time.ZoneId.systemDefault();
             java.time.LocalDate first = java.time.Instant.ofEpochMilli(after).atZone(zone).toLocalDate();
-            for (int offset = 0; offset <= 7; offset++) {
+            org.json.JSONObject rules = w.optJSONObject("rules");
+            if (rules == null) rules = new org.json.JSONObject();
+            String pause = rules.optString("pause", "");
+            if (!pause.isEmpty()) {
+                java.time.LocalDate resume = java.time.LocalDate.parse(pause).plusDays(1);
+                if (resume.isAfter(first)) first = resume;
+            }
+            java.util.Set<String> holidays = new java.util.HashSet<>();
+            org.json.JSONArray dates = rules.optJSONArray("holidays");
+            if (dates != null) for (int i = 0; i < dates.length(); i++) holidays.add(dates.getString(i));
+            for (int offset = 0; offset <= 14 + 7 * holidays.size(); offset++) {
                 java.time.LocalDate date = first.plusDays(offset);
                 int day = date.getDayOfWeek().getValue() % 7; // 0 = Sonntag wie in JavaScript
-                if (!active[day]) continue;
+                String key = date.toString();
+                boolean once = key.equals(rules.optString("onceDate")) && parseTime(rules.optString("onceTime")) != null;
+                if (key.equals(rules.optString("skip")) || (!once && (!active[day] || holidays.contains(key)))) continue;
                 String value = times == null ? "" : times.optString(String.valueOf(day), "");
-                int[] hm = parseTime(value);
+                int[] hm = parseTime(once ? rules.optString("onceTime") : value);
                 if (hm == null) hm = parseTime(wake);
                 if (hm == null) continue;
                 // Doppelte Stunde bei der Umstellung auf Winterzeit: die erste, wie die Seite (JavaScript Date).
