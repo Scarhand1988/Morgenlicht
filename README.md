@@ -92,3 +92,10 @@ Der sanfte Ausklang nach „Aufstehen“ läuft in der geöffneten Oberfläche �
 Vor dem ersten Nachteinsatz den alten Alarmstatus, die Vollbildberechtigung, den
 Systemalarm bei gesperrtem Display, einen Neustart vor dem Entsperren, Schlummern
 und den Folgetermin auf einem echten Gerät prüfen. Details stehen in Gerätetest.md.
+
+## Sunrise Intelligence (Android-Entwurf)
+Unter **Morgenroutine → Sunrise Intelligence** kannst du optional Nutzungszugriff erlauben und das Lernen extra einschalten. Das Modul wertet bei geöffneter App abgeschlossene Tage aus: längere Entsperrphasen sind ein Hinweis auf die Handynutzungsroutine, keine Schlafmessung. Es speichert maximal 28 Tage zusammengefasste Daten außerhalb des Android-Backups. Bei Deaktivierung oder erkanntem Berechtigungsentzug wird der Lernverlauf gelöscht.
+
+Für FamilyWall zuerst in Android den Kalenderzugriff für FamilyWall erlauben und die Termine in den Android-Kalender synchronisieren. Dann in Sunrise Intelligence den richtigen Kalender und den exakten Titel deines ganztägigen Urlaubseintrags wählen (z. B. „Urlaub Luca“). Die App liest nur; sie ändert keine Termine. Bei nicht auflösbarem Kalenderstatus gibt es keine Übernahme aus dieser Verbindung. Ein sichtbarer Termin ist kein Beweis für eine aktuelle FamilyWall-Synchronisation.
+
+Ab drei passenden Beobachtungen wird eine Aufstehzeit vorgeschlagen. Urlaub verwendet vorläufig die Wochenendbeobachtungen als Näherung. Nur der bestätigte, reguläre Systemalarm für morgen lässt sich nach einer zusätzlichen Bestätigung einmalig ändern; manuelle Ausnahmen, abweichende Systemzeiten und das Weckfenster bleiben geschützt. Eine autonome Verschiebung von Weckzeiten oder ein dauerhafter Hintergrunddienst sind noch nicht Teil dieses Entwurfs.

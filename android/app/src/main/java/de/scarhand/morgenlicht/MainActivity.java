@@ -75,6 +75,20 @@ public class MainActivity extends Activity {
             + "value:{request:async function(){return new MorgenlichtSentinel();}}});"
             + "}catch(e){}})();";
 
+    // Privileged JS interfaces must never be exposed to a network document or script.
+    // External source links are still opened in the normal browser.
+    private WebResourceResponse interceptLocalOnly(Uri url) {
+        WebResourceResponse local = loader.shouldInterceptRequest(url);
+        if (local != null) return local;
+        String scheme = url.getScheme();
+        if ("http".equalsIgnoreCase(scheme) || "https".equalsIgnoreCase(scheme)) {
+            return new WebResourceResponse("text/plain", "UTF-8", 403, "Blocked",
+                    Collections.emptyMap(), new java.io.ByteArrayInputStream(new byte[0]));
+        }
+        // Keep local file-chooser/blob functionality unchanged.
+        return null;
+    }
+
     private WebView web;
     private final android.content.BroadcastReceiver powerWatcher = new android.content.BroadcastReceiver() {
         @Override public void onReceive(Context context, Intent intent) {
@@ -145,13 +159,14 @@ public class MainActivity extends Activity {
 
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest request) {
-                return loader.shouldInterceptRequest(request.getUrl());
+                return interceptLocalOnly(request.getUrl());
             }
 
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
                 Uri url = request.getUrl();
-                if (HOST.equals(url.getHost())) return false;
+                if ("https".equals(url.getScheme()) && HOST.equals(url.getHost()) && url.getPath()!=null && url.getPath().startsWith("/assets/")) return false;
+                if (!request.hasGesture()) return true;
                 // Fremde Links (z. B. Quellen) im normalen Browser öffnen
                 try {
                     startActivity(new Intent(Intent.ACTION_VIEW, url));
@@ -181,7 +196,7 @@ public class MainActivity extends Activity {
             ServiceWorkerControllerCompat.getInstance().setServiceWorkerClient(new ServiceWorkerClientCompat() {
                 @Override
                 public WebResourceResponse shouldInterceptRequest(WebResourceRequest request) {
-                    return loader.shouldInterceptRequest(request.getUrl());
+                    return interceptLocalOnly(request.getUrl());
                 }
             });
         }
@@ -191,6 +206,7 @@ public class MainActivity extends Activity {
         }
 
         web.addJavascriptInterface(new CalendarBridge(), "MorgenlichtKalender");
+        web.addJavascriptInterface(new IntelligenceBridge(this), "MorgenlichtIntelligence");
         web.addJavascriptInterface(new AlarmBridge(), "MorgenlichtAlarm");
         alarmLaunch = savedInstanceState == null && getIntent().hasExtra(AlarmScheduler.EXTRA_PHASE);
         // Vom Wecker geöffnet: Display sofort wach halten, nicht erst, wenn die Seite fertig geladen hat

@@ -265,6 +265,37 @@ try {
   await changePlan('once','');
   await changePlan('pause','');
   await check('Wochenplan wieder aktiv',systemAlarm,'2027-01-13 05:04');
+  title('Sunrise Intelligence: freiwillig, Vorschlag mit Bestätigung');
+  await page(`${UI}.intelligencePanel()`);
+  await check('Lernen standardmäßig deaktiviert',()=>page(`${UI}.document.getElementById('intelEnabled').checked`),false);
+  await check('Ohne Lernfreigabe keine Übernahme',()=>page(`${UI}.document.getElementById('intelApply').disabled`),true);
+  await check('Ohne Kalenderwahl kein Urlaub angenommen',()=>page('JSON.parse(MorgenlichtIntelligence.vacationTomorrow()).known'),false);
+  await check('Intelligence ändert beim Öffnen keinen Wecker',systemAlarm,'2027-01-13 05:04');
+  await page(`${UI}.document.getElementById('panel').close()`);
+  sh(`appops set ${PKG} GET_USAGE_STATS allow`);
+  await check('Nutzungszugriff im Test freigegeben',()=>page('JSON.parse(MorgenlichtIntelligence.snapshot()).usage'),true);
+  await check('Lernen ausdrücklich aktiviert',()=>page('MorgenlichtIntelligence.setLearning(true)'),true);
+  // Synthetische Tageswerte, keine echten Nutzungsdaten. Prüft den UI-/Systemalarmweg.
+  const intelligenceSamples=[
+    {date:'2027-01-07',wake:395,evening:null,active:10},
+    {date:'2027-01-08',wake:400,evening:null,active:10},
+    {date:'2027-01-11',wake:405,evening:null,active:10}
+  ];
+  await check('Synthetische Lerndaten gespeichert',()=>page('MorgenlichtIntelligence.saveHistory('+JSON.stringify(JSON.stringify(intelligenceSamples))+')'),true);
+  await page(`${UI}.intelligencePanel()`);
+  await check('Vorschlag für morgen 06:40',()=>page(`${UI}.document.getElementById('intelSuggestion').textContent.includes('06:40')`),true);
+  await check('Vorschlag ist zur Bestätigung verfügbar',()=>page(`${UI}.document.getElementById('intelApply').disabled`),false);
+  await page(`${UI}.document.getElementById('intelApply').click()`);
+  await check('Vorschlag ohne Bestätigung ändert nichts',systemAlarm,'2027-01-13 05:04');
+  await page(`${UI}.document.getElementById('intelConfirm').click()`);
+  await check('Bestätigter Vorschlag ändert nur den morgigen Systemalarm',systemAlarm,'2027-01-13 06:40');
+  await changePlan('once','');
+  await check('Entfernte einmalige Ausnahme stellt Wochenplan wieder her',systemAlarm,'2027-01-13 05:04');
+  sh(`appops set ${PKG} GET_USAGE_STATS ignore`);
+  await check('Entzug deaktiviert Lernen und löscht Verlauf',()=>page("(()=>{const x=JSON.parse(MorgenlichtIntelligence.snapshot());return !x.enabled&&x.history.length===0})()"),true);
+  sh(`appops set ${PKG} GET_USAGE_STATS default`);
+  await check('Weckzeit nach Deaktivierung unverändert',systemAlarm,'2027-01-13 05:04');
+
   await page("alarmNative.startSound('sounds/missing.wav',0.4,0,false,false)");
   await check('Fehlende Aufnahme startet Ersatzton',sounding,true);
   await page("alarmNative.stopSound()");
