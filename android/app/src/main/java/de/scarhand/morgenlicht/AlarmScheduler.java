@@ -329,7 +329,9 @@ final class AlarmScheduler {
         AlarmManager manager = context.getSystemService(AlarmManager.class);
         if (manager == null) return;
         manager.cancel(pending(context, CODE_LIGHT, "light"));
-        manager.cancel(pending(context, CODE_RING, "ring"));
+        PendingIntent ring = pending(context, CODE_RING, "ring");
+        manager.cancel(ring);
+        ring.cancel();
         manager.cancel(guardIntent(context, 0));
     }
 
@@ -339,13 +341,22 @@ final class AlarmScheduler {
         return PendingIntent.getBroadcast(context, CODE_GUARD, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
     }
 
-    /** Geplante Weckzeit oder 0. */
+    // Installation braucht einen Sicherheitsabstand; ein Dialog darf nicht erst bei Lichtbeginn erscheinen.
+    static final long UPDATE_MARGIN_MS = 15 * 60_000L;
+
     static boolean protectWake(Context context) {
         SharedPreferences p = prefs(context);
         long now = System.currentTimeMillis(), end = p.getLong("end", 0);
         long start = p.getLong("start", 0);
         return AlarmService.running() || (end > 0 && now <= end + LATE_RING_MS
-                && (start == 0 || now >= start - 60_000L));
+                && now >= (start > 0 ? Math.min(start, end) : end) - UPDATE_MARGIN_MS);
+    }
+
+    /** Prüft unseren PendingIntent separat; Android liefert global nur den frühesten Alarm. */
+    static boolean hasRegisteredAlarm(Context context) {
+        Intent intent = new Intent(context, AlarmReceiver.class).setAction(ACTION).putExtra(EXTRA_PHASE, "ring");
+        return PendingIntent.getBroadcast(context, CODE_RING, intent,
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_NO_CREATE) != null;
     }
 
     static long plannedEnd(Context context) {

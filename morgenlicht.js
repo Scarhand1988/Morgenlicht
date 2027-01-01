@@ -132,7 +132,7 @@ window.Sunrise={
   },
   charging(){try{return !!alarmNative?.charging?.()}catch{return false}},
   idle(){return !currentRun && !starting && stage.hidden && !document.querySelector('dialog[open]')},
-  nightLight(){setBacklight(0.01)},
+  nightLight(level=0.01){setBacklight(level)},
   awake(on){try{alarmNative?.previewAwake?.(!!on)}catch{}},
   /** V6-Vorschau: Helligkeit wie im echten Sonnenaufgang ('sunrise' mit Fortschritt, 'ring', sonst Systemwert). */
   light(phase,progress,on){setBacklight(Z.backlight(phase,progress,on))},
@@ -175,7 +175,7 @@ function drawRoutine(progress){
   if(!renderer||!routine||!routine.s.light)return false;
   canvas.hidden=false;canvas.style.opacity=String(brightness());
   stage.style.background='#000';
-  try { renderer.draw(canvas,Math.max(0,Math.min(1,progress)),activeMix().scene,routine.s.sun); }
+  try { renderer.draw(canvas,Math.max(0,Math.min(1,progress)),activeMix().scene,routine.s.sun,profilePlan.morningVariation(currentRun?.end || armedEnd() || Date.now(),routine.s.naturalMorning)); }
   catch { canvas.hidden=true; paint(progress); }
   return true;
 }
@@ -996,8 +996,9 @@ function systemWarnings() {
     if (s.silent) rows.push(['warn',label('Ohne Weckton – Klangmixer prüfen','Silent alarm – check sound mixer')]);
     else if (s.assetOK===false) rows.push(['warn',label('Tondatei fehlt – anderen Ton wählen','Audio missing – select another sound')]);
     if (s.appVolume>0 && s.appVolume<20) rows.push(['warn',label('Leiser Weckton – Lautstärke in der App erhöhen','Low alarm – raise in-app volume')]);
-    if(s.earlier) rows.push(['',label('Android zeigt zuerst einen früheren Alarm. Sunrise ist separat gespeichert.','Android shows an earlier alarm first. Sunrise is saved separately.'),null,'earlier']);
+    if(s.earlier) rows.push([s.ownPending===false?'warn':'',s.ownPending===false?label('Früherer Systemalarm; Sunrise-Anmeldung fehlt – Wecker neu stellen','Earlier system alarm; Sunrise registration missing – set alarm again'):label('Früherer Systemalarm; Sunrise-Termin gespeichert, Systembestätigung offen','Earlier system alarm; Sunrise saved, system confirmation pending'),null,'earlier']);
     else rows.push([s.confirmed?'ok':'',s.confirmed?label('Nächster Alarm von Android bestätigt','Next alarm confirmed by Android'):label('Termin gespeichert, Systembestätigung offen','Saved, system confirmation pending'),null,s.confirmed?'confirmed':'']);
+    if(!s.earlier && !s.confirmed && s.ownPending===false) rows.push(['warn',label('Sunrise-Anmeldung fehlt – Wecker neu stellen','Sunrise registration missing – set alarm again')]);
     if(s.assetOK && !s.silent) rows.push(['ok',label('Tondatei verfügbar','Audio available')]);
   }
   if (s.exactAlarm === false) rows.push(['warn', t('Exakte Alarme sind nicht erlaubt – der Sonnenaufgang startet evtl. zu spät.'), 'exact']);

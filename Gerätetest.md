@@ -50,3 +50,15 @@ iPhone:
 ## Beobachtungen
 
 - 
+
+## Abnahme vor 1.1 – Erweiterungen vom 01.01.2027
+
+Nur mit vollständigem Web-Test, Debug-Bau und Wecktests für Android 14 und 16 freigeben.
+Auf dem echten Pixel (kein Emulator) zusätzlich:
+
+- Update-Suche und Installationsbestätigung außerhalb des Weckfensters, im 15-Minuten-Vorlauf, während Licht und beim Klingeln prüfen. Eine bereits geöffnete Android-Installationsoberfläche nicht als sicher kontrollierbar betrachten; tatsächlichen Versionswechsel und Erhalt des Weckplans prüfen.
+- Zwei Wecker (Systemuhr früher/später als Sunrise) stellen. Gerätestatus darf eine frühere fremde Anmeldung nicht als Bestätigung des Sunrise-Termins ausgeben. Beide Wecker müssen klingeln.
+- Nachtuhr: ziehen, kurz per Doppeltipp aufhellen, Rückkehr nach 5 s; adaptive Helligkeit nur mit aktivierter Systemautomatik. Bei Ladeautomatik Hintergrundwechsel, Ladekabel abziehen, App öffnen: Nachtansicht muss beendet sein.
+- Eigenen Ton beschädigen ausschließlich im Testgerät/Emulator; Ersatzton und Weckprotokoll prüfen. Pure Light darf weiterhin stumm bleiben.
+- Je 30 Minuten mit und ohne natürlichem Morgen dieselbe Szene bei vergleichbarer Displayhelligkeit testen. Akku-Level, Temperatur, App-PSS (adb shell dumpsys meminfo de.scarhand.morgenlicht) und Batteriestatistik (adb shell dumpsys batterystats de.scarhand.morgenlicht) vor und nach dem Test dokumentieren. Zusätzlich eine Nacht mit ausgeschaltetem Display. Emulatorwerte sind keine realen Pixel-Akkuwerte.
+- Alle zehn Szenen und mindestens zwei lokale Morgen mit verschiedenen Vogelspuren hörbar und optisch prüfen; insbesondere Tonübergänge beim Wiederholen, Bluetooth und reduzierte Bewegung. Erst nach tatsächlichem Hörtest weitere Loop-Nachbearbeitung festlegen.

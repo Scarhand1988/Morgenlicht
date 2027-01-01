@@ -6,6 +6,7 @@ import android.app.AlarmManager;
 import android.app.NotificationManager;
 import android.content.ActivityNotFoundException;
 import android.content.ContentUris;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -75,6 +76,13 @@ public class MainActivity extends Activity {
             + "}catch(e){}})();";
 
     private WebView web;
+    private final android.content.BroadcastReceiver powerWatcher = new android.content.BroadcastReceiver() {
+        @Override public void onReceive(Context context, Intent intent) {
+            if (web != null) web.evaluateJavascript("window.Sunrise&&document.getElementById('sunrise')?.contentWindow?.SunriseUI?.powerChanged()", null);
+        }
+    };
+    private boolean watchingPower;
+
 
     @Override public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
         if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
@@ -112,6 +120,11 @@ public class MainActivity extends Activity {
         }
         web.setBackgroundColor(0xFF101824);
         setContentView(web);
+        android.content.IntentFilter powerFilter = new android.content.IntentFilter(Intent.ACTION_POWER_DISCONNECTED);
+        powerFilter.addAction(Intent.ACTION_POWER_CONNECTED);
+        if (Build.VERSION.SDK_INT >= 33) registerReceiver(powerWatcher, powerFilter, Context.RECEIVER_NOT_EXPORTED);
+        else registerReceiver(powerWatcher, powerFilter);
+        watchingPower = true;
 
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
@@ -310,6 +323,7 @@ public class MainActivity extends Activity {
             fileCallback.onReceiveValue(null);
             fileCallback = null;
         }
+        if (watchingPower) { unregisterReceiver(powerWatcher); watchingPower = false; }
         web.destroy();
         super.onDestroy();
     }
@@ -558,6 +572,10 @@ public class MainActivity extends Activity {
             AlarmSound.vibrate(MainActivity.this, on);
         }
 
+        /** Diagnose/Test: gilt auch bei laufendem Licht und ohne Weck-Dienst. */
+        @JavascriptInterface
+        public boolean updateProtected() { return AlarmScheduler.protectWake(MainActivity.this); }
+
         /** "Nach Updates suchen" in den Einstellungen. */
         @JavascriptInterface
         public int graphicsLimit() {
@@ -656,6 +674,7 @@ public class MainActivity extends Activity {
                 boolean blocked = channel != null && channel.getImportance() < NotificationManager.IMPORTANCE_HIGH;
                 AlarmManager.AlarmClockInfo next = alarms.getNextAlarmClock();
                 boolean earlier = next != null && next.getTriggerTime() < AlarmScheduler.plannedEnd(MainActivity.this);
+                boolean ownPending = AlarmScheduler.hasRegisteredAlarm(MainActivity.this);
                 boolean confirmed = next != null && next.getShowIntent() != null
                         && getPackageName().equals(next.getShowIntent().getCreatorPackage())
                         && next.getTriggerTime() == AlarmScheduler.plannedEnd(MainActivity.this);
@@ -669,7 +688,7 @@ public class MainActivity extends Activity {
                             || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                             || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) bluetooth = true;
                 }
-                return "{\"earlier\":" + earlier + ",\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
+                return "{\"earlier\":" + earlier + ",\"ownPending\":" + ownPending + ",\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
                         + ",\"appVolume\":" + appVolume + ",\"silent\":" + (appVolume == 0 || AlarmSound.silentMix(asset))
                         + ",\"assetOK\":" + AlarmSound.available(MainActivity.this, asset)
                         + ",\"dnd\":" + (notes.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL)

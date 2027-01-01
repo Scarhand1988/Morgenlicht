@@ -288,6 +288,13 @@ try {
   await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
 
+  title('Morgen direkt überspringen und wiederherstellen');
+  await page(`${UI}.document.getElementById('quickSkip').click()`);
+  await check('Morgen übersprungen',systemAlarm,v=>v!==''&&v!=='2027-01-13 05:04');
+  await page(`${UI}.document.getElementById('quickSkip').click()`);
+  await check('Morgen wieder aktiv',systemAlarm,'2027-01-13 05:04');
+  await check('Außerhalb des Weckfensters sind Updates möglich',()=>page('alarmNative.updateProtected()'),false);
+
   title('Nachtansicht und stummer Alarm');
   await page(`${UI}.preview(2)`);
   await check('OLED-Nachtansicht', () => page(`${UI}.document.getElementById('demo').classList.contains('oled')`),true);
@@ -326,6 +333,7 @@ try {
   await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
   await check('Bildschirm ist an', awake, true);
   await check('Licht beginnt ohne Naturton', sounding, false);
+  await check('Updates während Licht gesperrt',()=>page('alarmNative.updateProtected()'),true);
   await setClock('2027-01-13 04:58:50');
   await check('Naturton in den letzten fünf Minuten', sounding, true, 45);
 
@@ -405,6 +413,19 @@ try {
     await check('Nächster Termin',systemAlarm,`2027-01-${mornings[index+1]} 05:04`);
   }
 
+  title('Beschädigter eigener Ton: nativer Ersatzton');
+  await page(`alarmNative.saveCustom('defekt.wav','bm90LWF1ZGlv')`);
+  await page(`(() => {const ui=${UI};ui.SunriseUI.customReady();ui.flush();ui.document.getElementById('panel').close();})()`);
+  await check('Defekter eigener Ton im Weckplan',()=>ringPrefsXml().includes('>custom</string>'),true);
+  await lock();
+  await setClock('2027-01-27 05:03:45');
+  await check('Ersatzton erklingt',()=>sounding()&&foreground(),true,60);
+  await check('Notfallton protokolliert',()=>sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`).includes('Notfall-Ton gestartet')||sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`).includes('Fallback sound started'),true);
+  await page("document.getElementById('awakeBtn').click()");
+  await check('Ton beendet',sounding,false);
+  await page(`${UI}.setScene(0)`);
+  await check('Nächster Termin unverändert',systemAlarm,'2027-01-28 05:04');
+
   title('Neustart in der Nacht, Handy noch nicht entsperrt');
   sh('locksettings set-pin 1234');
   adb('reboot');
@@ -413,12 +434,12 @@ try {
   await root();
   sh('cmd alarm set-timezone Europe/Berlin'); // geht auf neueren Emulatoren beim Neustart verloren
   await check('Handy ist noch gesperrt (vor dem ersten Entsperren)', () => /RUNNING_LOCKED/.test(sh('dumpsys user')), true, 60);
-  await check('Android kennt den Wecker noch', systemAlarm, '2027-01-27 05:04', 60);
-  await setClock('2027-01-27 05:03:45');
+  await check('Android kennt den Wecker noch', systemAlarm, '2027-01-28 05:04', 60);
+  await setClock('2027-01-28 05:03:45');
   await check('Klingelt ohne Entsperren', () => sounding() && foreground(), true, 60);
   sh(`am broadcast -a ${PKG}.DISMISS -n ${PKG}/.AlarmReceiver`);
   await check('Ton ist aus', sounding, false);
-  await check('Android weckt am Donnerstag', systemAlarm, '2027-01-28 05:04');
+  await check('Android weckt am Freitag', systemAlarm, '2027-01-29 05:04');
 } catch (error) {
   failed++;
   const line = 'FEHLER Abbruch: ' + (error.stack || error);

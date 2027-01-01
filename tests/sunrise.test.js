@@ -465,3 +465,42 @@ test('Oberfläche lässt sich als JavaScript laden',()=>{
   const html=fs.readFileSync('sunrise/index.html','utf8');
   new (require('node:vm').Script)(html.split('<script>')[1].split('</script>')[0]);
 });
+
+test('Natürlicher Morgen variiert lokal, bleibt pro Datum stabil und endet bei voller Helligkeit',()=>{
+  const {morningVariation,dawnProgress}=require('../sunrise/plan.js');
+  const a=+new Date(2027,0,1,6), b=+new Date(2027,0,2,6);
+  assert.deepEqual(morningVariation(a,false),{wind:1,warmth:0,curve:0,cloud:1});
+  assert.deepEqual(morningVariation(a,true),morningVariation(a+60000,true));
+  assert.notDeepEqual(morningVariation(a,true),morningVariation(b,true));
+  for(let day=1;day<=7;day++) for(let scene=0;scene<10;scene++){
+    const v=morningVariation(+new Date(2027,0,day,7),true);
+    assert.equal(dawnProgress(scene,0,v.curve),0);
+    assert.equal(dawnProgress(scene,1,v.curve),1);
+    let last=0;
+    for(let i=1;i<=100;i++){const p=dawnProgress(scene,i/100,v.curve);assert.ok(p>=last && p<=1);last=p;}
+  }
+});
+test('Natürlicher Morgen: lokale Vogelspur, keine höhere Mischlautstärke, Android-Zyklus stimmt',()=>{
+  const {soundCycle,volumeAt}=require('../sunrise/plan.js');
+  const p=profile();p.s.naturalMorning=true;
+  const cycle=soundCycle(p);assert.equal(cycle.length,7);
+  const birds=new Set();
+  for(let day=0;day<14;day++){
+    const end=+new Date(1970,0,1+day,12), m=resolve(p,end);
+    assert.equal(m.asset,cycle[day%7]);
+    assert.ok(m.tracks.reduce((sum,t)=>sum+t[1],0)<=1);
+    assert.equal(volumeAt(p.s,end),.6);
+    birds.add(m.tracks[1][0]);
+  }
+  assert.equal(birds.size,2);
+  p.selected=5;assert.deepEqual(resolve(p,0).tracks,[]);
+  p.s.manual=true;p.s.mix=[[1,80]];assert.deepEqual(resolve(p,0).tracks,[['sounds/regen.wav',.8]]);
+});
+test('Früherer fremder Wecker ist keine Bestätigung der eigenen Systemanmeldung',()=>{
+  const src=fs.readFileSync('morgenlicht.js','utf8');
+  const sandbox={LANG:{lang:'de'},t:x=>x,armedEnd:()=>1,alarmNative:{status:()=>JSON.stringify({earlier:true,ownPending:false})}};
+  require('node:vm').runInNewContext(src.slice(src.indexOf('function systemWarnings()'),src.indexOf('function fillList(')),sandbox);
+  assert.ok(sandbox.systemWarnings().some(row=>row[0]==='warn'&&row[3]==='earlier'));
+  sandbox.alarmNative.status=()=>JSON.stringify({earlier:true,ownPending:true});
+  assert.ok(!sandbox.systemWarnings().some(row=>row[3]==='confirmed'));
+});

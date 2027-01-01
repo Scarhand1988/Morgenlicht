@@ -699,6 +699,13 @@
     #demo.oled #sim { font-size:clamp(34px,var(--clock),24vw); color:#984733; text-shadow:none; }
     #demo.oled footer, #demo.oled .circle { opacity:.28; }
     #demo.oled:active footer { opacity:1; }
+    #demo.oled #sim { touch-action:none; cursor:grab; }
+    #demo.oled #sim:active { cursor:grabbing; }
+    #demo.oled.redOnly #sim { color:#b51620; }
+    #demo.oled.redOnly:not(.nightBright):not(:focus-within) footer, #demo.oled.redOnly:not(.nightBright):not(:focus-within) .circle { opacity:0; }
+    #demo.oled.nightBright #sim { color:#ef9c80; }
+    #demo.oled.nightBright footer, #demo.oled.nightBright .circle { opacity:1; }
+    #quickSkip { margin-top:6px; width:100%; }
     #notice[role=button] { cursor:pointer; }
   </style>
   <main>
@@ -733,6 +740,7 @@
             "
         /></label>
         <div id="days"></div>
+        <button class="choice" id="quickSkip" onclick="quickSkip()"></button>
       </div>
       <article>
         <button class="row" onclick="light()">
@@ -882,8 +890,13 @@
       if (+d <= Date.now()) d.setDate(d.getDate() + 1);
       return { i: 0, d };
     }
+    let lastHomeState;
     function render() {
       const state = host.state();
+      lastHomeState = JSON.stringify([state.end,state.start,state.earlier,state.confirmed,state.warning,state.message,tomorrow()]);
+      const skip = $('quickSkip');
+      skip.textContent = s.skip === tomorrow() ? t('Morgen wieder wecken','Restore tomorrow') : t('Morgen überspringen','Skip tomorrow');
+      skip.setAttribute('aria-pressed', String(s.skip === tomorrow()));
       if (state.native && state.end) follow();
       $('enabled').checked = !!state.end;
       $('armNow').textContent = state.resume
@@ -1128,7 +1141,7 @@
         library = d.library;
       }
     } catch {}
-    const defaults = {skip:'',pause:'',onceDate:'',onceTime:'',holidays:[],splitVolume:false,weekendVolume:35,maxSnooze:-1,keys:false,safety:false,preBuzz:false,clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false};
+    const defaults = {skip:'',pause:'',onceDate:'',onceTime:'',holidays:[],splitVolume:false,weekendVolume:35,maxSnooze:-1,keys:false,safety:false,preBuzz:false,clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false,naturalMorning:false,nightRed:false,nightAdaptive:false,nightX:0,nightY:0};
     function restore() {
       let p = profiles[active];
       Object.assign(s, defaults, p.s);
@@ -1666,7 +1679,7 @@
         fill('#02081b', 0.975 * (1 - p) ** 1.37);
         if (id !== 2) {
           clouds ||= vapor(false);
-          c.globalAlpha = 0.4 * p;
+          c.globalAlpha = Math.min(1,0.4 * p * atmosphere.cloud);
           c.drawImage(
             clouds,
             w * (-0.38 + 0.27 * drift),
@@ -1736,6 +1749,12 @@
             c.lineWidth = 0.85;
             c.stroke();
           }
+        }
+        if (id === 3 && p<0.92) {
+          mist ||= vapor(true);
+          c.save();c.globalAlpha=.24*Math.sin(Math.PI*p)*(1-p);
+          c.drawImage(mist,-w*.22+w*.10*drift,L-w*.055,w*1.4,w*.20);
+          c.restore();
         }
         if (id === 2) {
           c.save();
@@ -1834,7 +1853,9 @@ function daylight(c, w, h, L, k) {
 let motion = 0,
       drift = 0;
     let limit = 0, lastLimit = -Infinity, lastPaint = -Infinity, lastScene = -1, lastValue = -1;
-    function paint(el, p, i = el.id === 'scene' ? playing : current()) {
+    let atmosphere=audioPlan.morningVariation(0,false);
+    function paint(el, p, i = el.id === 'scene' ? playing : current(), variant = audioPlan.morningVariation(Date.now(), false)) {
+      atmosphere=variant;
       if (el.id === 'scene' || el.id === 'morningCanvas') {
         const now = performance.now();
         if (now - lastLimit >= 10000) {
@@ -1848,12 +1869,12 @@ let motion = 0,
         lastScene = i;
         lastValue = p;
         el.dataset.painted='1';
-        p = audioPlan.dawnProgress(i,p);
+        p = audioPlan.dawnProgress(i,p,variant.curve);
       }
       motion =
         (el.id === 'scene' || el.id === 'morningCanvas') &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
-          ? performance.now() / 12000
+          ? performance.now() / 12000 * variant.wind
           : 0.5;
       drift = 0.5 + 0.48 * Math.sin(motion * 1.25);
       if (i === 0) {
@@ -1861,6 +1882,11 @@ let motion = 0,
       } else if (i === 6) rainWindow(el, p);
       else if (i >= 7) natureDawn(el, p, i);
       else landscape(el, p, i);
+      if ((el.id==='scene'||el.id==='morningCanvas') && i!==5 && variant.warmth) {
+        const ctx=el.getContext('2d');ctx.save();ctx.setTransform(1,0,0,1,0,0);
+        ctx.globalAlpha=Math.abs(variant.warmth)*Math.sin(Math.PI*p);
+        ctx.fillStyle=variant.warmth>0?'#ffc280':'#8ebcff';ctx.fillRect(0,0,el.width,el.height);ctx.restore();
+      }
     }
 
     // Fehlt die Datei, bleibt es beim stillen Foto. Die Oberfläche des Weckers startet in jedem Fall.
@@ -2110,7 +2136,7 @@ let motion = 0,
       }
       clouds ||= vapor(false);
       mist ||= vapor(true);
-      c.globalAlpha = 0.12 + 0.48 * p;
+      c.globalAlpha = Math.min(1,(0.12 + 0.48 * p)*atmosphere.cloud);
       c.drawImage(
         clouds,
         w * (-0.4 + 0.22 * p),
@@ -2359,6 +2385,7 @@ let motion = 0,
           range(t('Dauer', 'Duration'), 'duration', 10, 30, ' min') +
           range(t('Helligkeit', 'Brightness'), 'brightness', 10, 100, ' %') +
           toggle(t('Sonne anzeigen', 'Show sun'), 'sun') +
+          toggle(t('Natürlicher Morgen · Licht, Wind und Vogelstimmen','Natural morning · daily light, wind and birds'),'naturalMorning') +
           '<button class="choice" onclick="preview()">' +
           t('Vorschau starten', 'Preview') +
           '</button>',
@@ -2368,6 +2395,12 @@ let motion = 0,
       const d = new Date();
       d.setDate(d.getDate()+1);
       return audioPlan.localDate(d);
+    }
+    function quickSkip() {
+      const date=tomorrow();
+      if(s.skip===date) s.skip='';
+      else { s.skip=date; s.onceDate=''; s.onceTime=''; }
+      render();
     }
     function exception(key,value) {
       const date = tomorrow();
@@ -2459,6 +2492,9 @@ let motion = 0,
           ) +
           toggle(t('Uhr in der Nachtansicht', 'Night clock'), 'night') +
           range(t('Uhrgröße','Clock size'),'clockSize',35,100,'px') +
+          toggle(t('Nur rote Uhr','Red clock only'),'nightRed') +
+          (init.native ? toggle(t('Adaptive Systemhelligkeit','Adaptive system brightness'),'nightAdaptive') : '') +
+          '<button class="choice" onclick="s.nightX=s.nightY=0;render();settings()">'+t('Uhr zentrieren','Center clock')+'</button>' +
           (init.native ? toggle(t('Beim Laden in der offenen App','While charging with app open'),'autoNight') +
             hourPicker('fromHour',t('Nacht ab','Night from')) + hourPicker('toHour',t('Bis','Until')) : '') +
           '<label class="row">' +
@@ -2512,6 +2548,9 @@ let motion = 0,
       clearTimeout(hold);
       cancelAnimationFrame(frame);
       clearTimeout(clockTimer);
+      clearTimeout(brightTimer);
+      $('sim').onpointerdown=$('sim').onpointermove=$('sim').onpointerup=$('sim').onpointercancel=null;
+      demoEl.ondblclick=null;
       life.release?.();
       lastPaint = -Infinity;
       $('sim').style.transform='';
@@ -2546,20 +2585,24 @@ let motion = 0,
       }
       g.restore();
     }
-    let clockTimer, autoOpened=false, nightDismissed=false;
+    let clockTimer, brightTimer, autoOpened=false, nightDismissed=false;
     function autoNight() {
-      if (document.hidden || !s.autoNight || !init.native) return;
+      if (!s.autoNight || !init.native) {
+        if(autoOpened && demoEl.open) demoEl.close();
+        autoOpened=nightDismissed=false;
+        return;
+      }
       if (!audioPlan.inWindow(new Date().getHours(),s.fromHour,s.toHour) || !host.charging()) {
         if(autoOpened && demoEl.open) demoEl.close();
         autoOpened=nightDismissed=false;
         return;
       }
-      if(!nightDismissed && !panelEl.open && !demoEl.open && host.idle()){
+      if(!document.hidden && !nightDismissed && !panelEl.open && !demoEl.open && host.idle()){
         preview(2);
         autoOpened=nightDismissed=true;
       }
     }
-    setInterval(autoNight,30000);
+    setInterval(() => { if (!document.hidden) autoNight(); },30000);
     function preview(mode = 0, real = false) {
       stop();
       autoOpened=false;
@@ -2596,7 +2639,7 @@ let motion = 0,
         s.shuffle && !mode
           ? [[real ? pick(s.pool, 2) : sample(s.pool), 85]]
           : !s.manual && !s.shuffle
-            ? sceneMix(playing)
+            ? audioPlan.sceneMix(playing,s,+target)
             : s.mix;
       let duration = real
         ? mode
@@ -2604,7 +2647,7 @@ let motion = 0,
           : Math.max(1, +target - Date.now() - wait)
         : 12000;
       const stagedNature = !mode && audioPlan.staged(playing, s);
-      const wakeMix = stagedNature && !s.layers ? [[audioPlan.sceneTones[playing], 100]] : tracks;
+      const wakeMix = stagedNature && !s.layers && !(s.naturalMorning && tracks.some(([,k],i)=>i>0&&k>0)) ? [[audioPlan.sceneTones[playing], 100]] : tracks;
       const dawnDuration = real
         ? Math.min(duration, target - audioPlan.dawnStart(+target - duration, +target))
         : duration * Math.min(1, 5 / s.duration);
@@ -2626,15 +2669,31 @@ let motion = 0,
           ? endButton
           : '<progress max="1" value="0"></progress><p></p>' + endButton;
       if(mode===2){
-        demoEl.className='oled';
+        demoEl.className='oled' + (s.nightRed?' redOnly':'');
         demoEl.style.setProperty('--clock',s.clockSize+'px');
         sim.style.color='';
-        host.nightLight();
+        const normalLight=()=>host.nightLight(s.nightAdaptive?-1:0.01);
+        normalLight();
+        let drag=null;
+        function position(angle=0){
+          const x=Math.max(0,(demoEl.clientWidth-sim.offsetWidth)/2-12);
+          const y=Math.max(0,(demoEl.clientHeight-sim.offsetHeight)/2-75);
+          sim.style.transform='translate('+Math.max(-x,Math.min(x,(s.nightX||0)*x+Math.cos(angle)*9))+'px,'+Math.max(-y,Math.min(y,(s.nightY||0)*y+Math.sin(angle)*16))+'px)';
+        }
+        sim.onpointerdown=e=>{drag={id:e.pointerId,x:e.clientX,y:e.clientY,ox:s.nightX||0,oy:s.nightY||0};sim.setPointerCapture(e.pointerId)};
+        sim.onpointermove=e=>{if(!drag||drag.id!==e.pointerId)return;
+          const x=Math.max(1,(demoEl.clientWidth-sim.offsetWidth)/2-12), y=Math.max(1,(demoEl.clientHeight-sim.offsetHeight)/2-75);
+          s.nightX=Math.max(-1,Math.min(1,drag.ox+(e.clientX-drag.x)/x));
+          s.nightY=Math.max(-1,Math.min(1,drag.oy+(e.clientY-drag.y)/y));position();};
+        sim.onpointerup=sim.onpointercancel=()=>{if(drag){drag=null;persist()}};
+        demoEl.ondblclick=e=>{if(e.target.closest('button'))return;
+          demoEl.classList.add('nightBright');host.nightLight(0.13);
+          clearTimeout(brightTimer);brightTimer=setTimeout(()=>{if(session===seq&&demoEl.open){demoEl.classList.remove('nightBright');normalLight()}},5000);};
         function minute(){
           if(session!==seq || !demoEl.open)return;
           const now=new Date(), angle=now.getMinutes()*2.4;
           sim.textContent=s.night?fmt(now):'';
-          sim.style.transform='translate('+Math.round(Math.cos(angle)*9)+'px,'+Math.round(Math.sin(angle)*16)+'px)';
+          position(angle);
           clockTimer=setTimeout(minute,60000-Date.now()%60000);
         }
         minute();
@@ -2779,7 +2838,7 @@ let motion = 0,
         );
         if (stage === 'ring' && stagedNature && !backup)
           gain(0.3 ** (1 - Math.min(1, dt / (real ? 30000 : 4000))));
-        try { paint(c, p); }
+        try { paint(c, p, playing, audioPlan.morningVariation(+target,s.naturalMorning)); }
         catch { c.hidden=true; }
         // Android-App: Display-Helligkeit wie im echten Sonnenaufgang (hochfahren, beim Klingeln voll)
         host?.light?.(
@@ -2823,6 +2882,7 @@ let motion = 0,
     }
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { flush(); life.release?.(); lastPaint=-Infinity; }
+      else autoNight();
     });
     function live() {
       if (host.state().resume) {
@@ -2852,12 +2912,13 @@ let motion = 0,
         if (panelEl.open) panelEl.close();
         stop();
       },
+      powerChanged(){autoNight()},
       release(){life.release?.();lastPaint=-Infinity},
-      draw(canvas, p, scene, sun) {
+      draw(canvas, p, scene, sun, variant) {
         const old = s.sun;
         s.sun = sun;
         try {
-          paint(canvas, p, scene);
+          paint(canvas, p, scene, variant);
         } finally {
           s.sun = old;
         }
@@ -2900,6 +2961,14 @@ let motion = 0,
     });
     render();
     window.onresize = render;
-    setInterval(() => { if (!document.hidden && host.idle()) render(); }, 30000);
+    // Nur die Restzeit aktualisieren; keine erneute Grafik, Speicherung oder Weckerplanung, wenn nichts geändert ist.
+    setInterval(() => {
+      if(document.hidden || !host.idle() || panelEl.open || demoEl.open)return;
+      const st=host.state();
+      const key=JSON.stringify([st.end,st.start,st.earlier,st.confirmed,st.warning,st.message,tomorrow()]);
+      if(key!==lastHomeState) {render();return;}
+      if(st.end) $('until').textContent=until(new Date(st.end));
+      else if(!st.native && days.some(Boolean)) $('until').textContent=until(next().d);
+    }, 60000);
   </script>
 </html>
