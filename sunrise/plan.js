@@ -63,17 +63,29 @@
     };
   }
   // Warmes Streulicht setzt je nach Landschaft früher oder später ein.
-  function dawnProgress(scene, value) {
+  function morningVariation(end, enabled) {
+    if (!enabled) return {wind:1, warmth:0, curve:0, cloud:1};
+    const d = new Date(end), day = Math.floor(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate())/86400000);
+    const n = ((day % 7)+7)%7;
+    return {wind:0.87+((n*3)%7)*0.043, warmth:((n*5)%7-3)*0.025, curve:((n*2)%7-3)*0.018, cloud:0.82+((n*4)%7)*0.06};
+  }
+  function dawnProgress(scene, value, variation = 0) {
     const p = Math.min(1, Math.max(0, value));
     const bias = [0.09,-0.05,0.12,-0.02,0.05,0,0.16,0.07,0.14,-0.08][scene] || 0;
-    return p - bias * 4 * p * (1 - p);
+    return p - (bias + variation) * 4 * p * (1 - p);
   }
   function inWindow(hour, from, to) {
     return from < to ? hour >= from && hour < to : from !== to && (hour >= from || hour < to);
   }
-  function sceneMix(scene, s) {
-    const accent = [5,8,3,5,8,9,8,3,8,5][scene];
-    return [[sceneTones[scene],80],[s.layers ? accent : 9,s.layers && accent !== 9 ? 18 : 0],[9,0]];
+  function sceneMix(scene, s, end) {
+    let accent = [5,8,3,5,8,9,8,3,8,5][scene];
+    const varied = s.naturalMorning && Number.isFinite(end) && [0,2,3,7,9].includes(scene);
+    if (varied) {
+      const d=new Date(end), day=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
+      accent=[2,5,2,5,5,2,5][((day%7)+7)%7];
+    }
+    const layers=s.layers || varied;
+    return [[sceneTones[scene],80],[layers ? accent : 9,layers && accent !== 9 ? 18 : 0],[9,0]];
   }
   function resolve(data, end) {
     const d = new Date(end),
@@ -90,7 +102,7 @@
       ? [[pick(s.pool, 2), 85]]
       : s.manual
         ? s.mix
-        : sceneMix(scene,s);
+        : sceneMix(scene,s,end);
     const mix = raw
       .slice(0, 3)
       .filter(
@@ -103,7 +115,7 @@
     const tracks = mix.map(([i, k]) => [paths[i], k / total]);
     const backup = tracks.length ? s.backup : 0;
     const stagedNature = staged(scene, s) && tracks.length > 0;
-    const layers = s.layers && !s.manual && !s.shuffle && !s.custom && tracks.length===2 ? true : undefined;
+    const layers = (s.layers || s.naturalMorning) && !s.manual && !s.shuffle && !s.custom && tracks.length===2 ? true : undefined;
     const ringTracks = stagedNature && !layers ? [[tracks[0][0], 1]] : tracks;
     return {
       scene,
@@ -119,12 +131,14 @@
   // Index 0 entspricht einem lokalen Kalendertag mit Tagesnummer 0.
   // Android kann damit auch nach einem Neustart ohne WebView den passenden Ton wählen.
   function soundCycle(data) {
-    const size = data.s.shuffle ? data.s.pool.length :
+    let size = data.s.shuffle ? data.s.pool.length :
       data.randomDay && !data.s.manual ? (data.fav.length || places.length) : 0;
+    // Der Android-Wochenplan braucht denselben 7-Tage-Klangzyklus wie die Seite.
+    if (data.s.naturalMorning && !data.s.manual && !data.s.shuffle && !data.s.custom) size = (size || 1) * 7;
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { rules, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
+  const api = { morningVariation, rules, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

@@ -26,7 +26,7 @@ public class UpdateReceiver extends BroadcastReceiver {
                     .setSmallIcon(android.R.drawable.stat_sys_download_done)
                     .setContentTitle(german ? "Sunrise Clock aktualisieren" : "Update Sunrise Clock")
                     .setContentText(german ? "Tippen und Installation bestätigen" : "Tap to confirm installation")
-                    .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(3600000L).build());
+                    .setContentIntent(open).setAutoCancel(true).setTimeoutAfter(60_000L).build());
             return true;
         } catch (RuntimeException ignored) { return false; }
     }
@@ -39,6 +39,18 @@ public class UpdateReceiver extends BroadcastReceiver {
         boolean german = Updater.german();
         if (status == PackageInstaller.STATUS_PENDING_USER_ACTION) {
             Intent confirm = intent.getParcelableExtra(Intent.EXTRA_INTENT);
+            if (AlarmScheduler.protectWake(context)) {
+                // Kein neuer Bestätigungsdialog oder später antippbarer Hinweis während des Weckfensters.
+                NotificationManager m = context.getSystemService(NotificationManager.class);
+                if (m != null) m.cancel(NOTICE);
+                int sessionId = intent.getIntExtra(PackageInstaller.EXTRA_SESSION_ID, -1);
+                if (sessionId >= 0) {
+                    try { context.getPackageManager().getPackageInstaller().abandonSession(sessionId); }
+                    catch (RuntimeException ignored) { }
+                }
+                Updater.toast(context, german ? "Update nach dem Wecken erneut starten." : "Retry the update after your alarm.");
+                return;
+            }
             if (confirm != null) {
                 confirm.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
                 boolean posted = notifyInstaller(context, confirm, german);

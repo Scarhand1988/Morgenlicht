@@ -206,7 +206,7 @@ final class Updater {
                 dialog.dismiss();
                 if (failed == null) {
                     toast(app, german ? "Download fertig. Installation in Android bestätigen." : "Downloaded. Confirm installation in Android.");
-                } else if (!AlarmService.running()) {
+                } else if (!AlarmScheduler.protectWake(activity)) {
                     new AlertDialog.Builder(activity).setTitle(german ? "Download fehlgeschlagen" : "Download failed")
                             .setMessage(failed)
                             .setPositiveButton(german ? "Erneut versuchen" : "Retry", (d,w) -> install(activity,release))
@@ -231,6 +231,7 @@ final class Updater {
                 long size = connection.getContentLengthLong(), written = 0;
                 int previous = -1;
                 while ((n = in.read(buffer)) > 0) {
+                    if (AlarmScheduler.protectWake(context)) throw new IllegalStateException(german() ? "Wecker aktiv" : "Alarm active");
                     out.write(buffer, 0, n);
                     written += n;
                     if (size > 0) {

@@ -60,7 +60,10 @@
         col = mix(col, k.rgb * .92 + col * .16, k.a * pond * (.95 - .45 * glare));
       }
       float age = fract(t / 7.3);
-      vec2 origin = vec2(680. + 105. * sin(floor(t / 7.3) * 2.4), 1410.);
+      float fish = mod(floor(t / 7.3), 3.);
+      float when = floor(t / 7.3) * 7.3;
+      float angle = when * (fish < .5 ? .17 : fish < 1.5 ? .20 : .185) + fish * 2.1;
+      vec2 origin = trail(angle, fish) * vec2(1., .5);
       float radius = length((q - origin) * vec2(1.,1.65));
       float ripple = abs(radius - age * 135.);
       col += vec3(.105,.14,.15) * pond * (1.-smoothstep(.5,3.,ripple))
