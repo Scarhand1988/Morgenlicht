@@ -267,6 +267,13 @@ try {
   await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
 
+  title('Nachtansicht und stummer Alarm');
+  await page(`${UI}.preview(2)`);
+  await check('OLED-Nachtansicht', () => page(`${UI}.document.getElementById('demo').classList.contains('oled')`),true);
+  await page(`${UI}.document.getElementById('demo').close()`);
+  await page(`${UI}.setScene(5)`);
+  await check('Pure Light bleibt stumm', () => page('JSON.parse(alarmNative.status()).silent'), true);
+
   title('Szenentöne');
   const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
   // Szene 0 ausdrücklich wählen: Die Seite speichert ihren Zustand (localStorage) nur gebündelt. Ein Stopp kurz
@@ -275,7 +282,7 @@ try {
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);
   await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
-  for (const [scene, sound] of [[7, 18], [8, 19], [9, 20]]) {
+  for (const [scene, sound] of [[1,11],[2,12],[3,13],[4,14],[7,18],[8,19],[9,20]]) {
     await page(`${UI}.setScene(${scene})`);
     await check(`Naturton für Szene ${scene}`, () => ringPrefsXml().includes(`sunrise/${sound}.mp3`), true);
   }
@@ -317,10 +324,15 @@ try {
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
 
+  title('Regen am Fenster bei gesperrtem Display');
+  await page(`${UI}.setScene(6)`);
+  await check('Regen gewählt', () => ringPrefsXml().includes('sunrise/15.mp3'), true);
   title('Im Sonnenaufgang ausschalten gilt nur für heute');
   await lock();
   await setClock('2027-01-14 04:43:50');
   await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
+  await check('Display bei Regen eingeschaltet',awake,true);
+  await check('Regenbild sichtbar',()=>page("!document.getElementById('morningCanvas').hidden && document.getElementById('morningCanvas').width > 0"),true);
   await page("document.getElementById('stop').click()");
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Freitag', systemAlarm, '2027-01-15 05:04');

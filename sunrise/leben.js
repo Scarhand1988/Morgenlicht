@@ -672,7 +672,7 @@
         return null;
       }
     }
-    return { draw, get dead() { return dead; } };
+    return { draw, release, get dead() { return dead; } };
   }
   const api = { create, SCENES, SLOW_MS, SLOW_FRAMES };
   if (typeof module === 'object') module.exports = api;

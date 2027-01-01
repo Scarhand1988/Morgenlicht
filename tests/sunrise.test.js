@@ -318,7 +318,7 @@ const stageSandbox = (extra) => {
 test('Echter Wecker zeichnet den Sonnenaufgang flüssig statt sekündlich', () => {
   let queued = null, draws = 0;
   const { src, run } = stageSandbox({
-    currentRun: { phase: 'sunrise' }, stillMotion: { matches: false },
+    document: {hidden:false}, currentRun: { phase: 'sunrise' }, stillMotion: { matches: false },
     routine: { s: { light: true } }, activeMix: () => ({ scene: 0 }),
     requestAnimationFrame: (fn) => { queued = fn; return 1; },
     drawStage() { draws++; if (draws === 3) throw new Error('Zeichenfehler'); },
@@ -343,7 +343,7 @@ test('Aufstehen blendet weich aus, ein neuer Start oder Verdecken beendet das so
   };
   const frame = { inert: true };
   const { src, run } = stageSandbox({
-    stage, frame, document: { hidden: false }, stillMotion: { matches: false },
+    ui:()=>null, cancelAnimationFrame(){}, stageFrame:0, stageGap:0, stageDrawn:0, stage, frame, document: { hidden: false }, stillMotion: { matches: false },
     setTimeout: (fn) => { timer = fn; return 1; }, clearTimeout: () => { timer = null; },
     setBacklight: (v) => calls.push(v), alarmNative: { keepAwake: (v) => calls.push(v) }, exitFullscreen() {},
   });
@@ -372,4 +372,75 @@ test('Aufstehen blendet weich aus, ein neuer Start oder Verdecken beendet das so
   stage.hidden = false;
   run('document.hidden = true;fadeStage()');
   assert.equal(stage.hidden, true, 'verdeckt: ohne Ausblenden schließen');
+});
+
+test('Jede Landschaft wird ohne Helligkeitssprung bis zum Endbild heller', () => {
+  const { dawnProgress } = require('../sunrise/plan.js');
+  const curves = new Set();
+  for(let scene=0;scene<10;scene++){
+    assert.equal(dawnProgress(scene,-1),0);
+    assert.equal(dawnProgress(scene,2),1);
+    curves.add(dawnProgress(scene,0.5));
+    for(let i=1;i<=100;i++) assert.ok(dawnProgress(scene,i/100)>dawnProgress(scene,(i-1)/100));
+  }
+  assert.equal(curves.size,10);
+});
+
+test('Automatische Nachtansicht über Mitternacht und bei gleichen Grenzen', () => {
+  const { inWindow } = require('../sunrise/plan.js');
+  for(let h=0;h<24;h++){
+    assert.equal(inWindow(h,21,7), h>=21||h<7);
+    assert.equal(inWindow(h,3,6), h>=3&&h<6);
+    assert.equal(inWindow(h,7,7),false);
+  }
+});
+
+test('Zusatzspur respektiert Stille, eigene Mischung und Wochenplan', () => {
+  const p=profile();
+  p.s.layers=true;
+  for(let scene=0;scene<10;scene++){
+    p.selected=scene;
+    const mix=resolve(p,0);
+    assert.equal(mix.tracks.length,scene===5?0:2);
+    assert.equal(mix.ringTracks.length,mix.tracks.length);
+    assert.equal(JSON.parse(mix.asset.slice(4)).layers,scene===5?undefined:true);
+    assert.ok(mix.tracks.reduce((n,t)=>n+t[1],0)<=1);
+  }
+  p.s.manual=true;
+  p.s.mix=[[1,45],[2,32]];
+  assert.equal(JSON.parse(resolve(p,0).asset.slice(4)).layers,undefined);
+  p.s.volume=0;
+  assert.deepEqual(resolve(p,0).tracks,[]);
+});
+
+test('Zeitumstellung in Berlin – fehlende Stunde verschieben, doppelte nur einmal', () => {
+  const old=process.env.TZ;
+  try {
+    process.env.TZ='Europe/Berlin';
+    const p={wake:'02:30',days:[0],lead:30,sleep:0};
+    const spring=Z.plan(p,Date.parse('2027-03-27T20:00:00Z'));
+    const autumn=Z.plan(p,Date.parse('2027-10-30T20:00:00Z'));
+    assert.equal(spring.end,Date.parse('2027-03-28T01:30:00Z'));
+    assert.equal(autumn.end,Date.parse('2027-10-31T00:30:00Z'));
+    assert.equal(Z.plan(p,autumn.end+60000).end,Date.parse('2027-11-07T01:30:00Z'));
+    for(const run of [spring,autumn]) assert.equal(run.end-run.start,1800000);
+  } finally {if(old===undefined)delete process.env.TZ;else process.env.TZ=old}
+});
+
+test('Stummer und gesperrter Alarm werden trotz bestätigtem Termin erkannt',()=>{
+  const src=fs.readFileSync('morgenlicht.js','utf8');
+  const sandbox={LANG:{lang:'de'},t:x=>x,armedEnd:()=>1,alarmNative:{status:()=>JSON.stringify({
+    confirmed:true, silent:true,channelBlocked:true,alarmVolume:0,alarmChannel:true
+  })}};
+  require('node:vm').runInNewContext(src.slice(src.indexOf('function systemWarnings()'),src.indexOf('function fillList(')),sandbox);
+  const rows=sandbox.systemWarnings();
+  assert.equal(rows.filter(row=>row[0]==='warn').length,3);
+  assert.ok(rows.some(row=>row[3]==='confirmed'));
+});
+
+test('Verdeckte Weckansicht beendet den Bildtakt',()=>{
+  const {src,run}=stageSandbox({document:{hidden:true},currentRun:{phase:'sunrise'}});
+  run(src.slice(src.indexOf('let stageFrame'), src.indexOf('/** Ende Bildtakt */')));
+  run('animateStage(1234)');
+  assert.equal(run('stageFrame'),0);
 });

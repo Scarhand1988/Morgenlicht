@@ -100,8 +100,10 @@ window.morgenlichtBack = () => {
 };
 window.Sunrise={
   state(){
-    const plan=nativePlan(),warning=alarmNative&&plan.end>Date.now()?systemWarnings().find(w=>w[0]==='warn'):null;
-    return {end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
+    const plan=nativePlan(),warningRows=alarmNative && plan.end>Date.now()?systemWarnings():[];
+    const warning=warningRows.find(w=>w[0]==='warn');
+    const confirmed=!!warningRows?.some(row=>row[3]==='confirmed');
+    return {confirmed,end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
       resume:!alarmNative&&resumeAvailable&&!currentRun,
       message:plan.failed?t('Der Wecker konnte nicht beim System angemeldet werden.'):message,
       saved:localStorageSafe()?{days,times:dayTimes,wake:wake,
@@ -125,6 +127,9 @@ window.Sunrise={
   },
   routine(){return routine},
   /** V6-Vorschau oder -Einschlaflicht läuft: In der Android-App bleibt das Display so lange an. */
+  charging(){try{return !!alarmNative?.charging?.()}catch{return false}},
+  idle(){return !currentRun && !starting && stage.hidden && !document.querySelector('dialog[open]')},
+  nightLight(){setBacklight(0.01)},
   awake(on){try{alarmNative?.previewAwake?.(!!on)}catch{}},
   /** V6-Vorschau: Helligkeit wie im echten Sonnenaufgang ('sunrise' mit Fortschritt, 'ring', sonst Systemwert). */
   light(phase,progress,on){setBacklight(Z.backlight(phase,progress,on))},
@@ -135,6 +140,7 @@ window.Sunrise={
     refreshHome();
   },
   diagnostics(){void runDiagnostics()},
+  history(){alarmNative?.history?.()},
   update(){alarmNative?.checkUpdate?.()},
   extras(){
     return {snooze,vibrate,canVibrate,agendaOn,calendar:!!calendar,custom:customInfo?.name,install:!!installEvent};
@@ -166,7 +172,8 @@ function drawRoutine(progress){
   if(!renderer||!routine||!routine.s.light)return false;
   canvas.hidden=false;canvas.style.opacity=String(brightness());
   stage.style.background='#000';
-  renderer.draw(canvas,Math.max(0,Math.min(1,progress)),activeMix().scene,routine.s.sun);
+  try { renderer.draw(canvas,Math.max(0,Math.min(1,progress)),activeMix().scene,routine.s.sun); }
+  catch { canvas.hidden=true; paint(progress); }
   return true;
 }
 function mixedVoice(ac,master,tracks){
@@ -621,7 +628,7 @@ function render() {
   if (phase === 'sunrise') startDawnWhenDue(run, now);
   // Pure Light ist beim Klingeln fast weiß und braucht dunkle Schrift
   stage.toggleAttribute('data-bright', phase === 'ring' && !!routine?.s.light && activeMix().scene === 5 && brightness() > 0.5);
-  drawStage(run, phase, now);
+  if (!document.hidden) drawStage(run, phase, now);
   if (!stageFrame) animateStage();
   updateTexts(run, phase, now);
   if (run.preview && now >= (run.ringSince || Infinity) + 20000) { finish('preview'); return; }
@@ -652,7 +659,7 @@ let stageFrame = 0, stageDrawn = 0, stageGap = 0;
 function animateStage(ms) {
   stageFrame = 0;
   const run = currentRun;
-  if (!run || stillMotion.matches || !routine || !Z.animated(run.phase, activeMix().scene, routine.s.light)) return;
+  if (document.hidden || !run || stillMotion.matches || !routine || !Z.animated(run.phase, activeMix().scene, routine.s.light)) return;
   stageFrame = requestAnimationFrame(animateStage);
   if (!(ms - stageDrawn >= stageGap)) return;
   stageDrawn = ms;
@@ -786,6 +793,9 @@ function fadeStage() {
   fadeTimer = setTimeout(closeStage, 3000); // falls die Animation nie fertig wird
 }
 function closeStage() {
+  ui()?.release?.();
+  cancelAnimationFrame(stageFrame);
+  stageFrame = stageDrawn = stageGap = 0;
   clearTimeout(fadeTimer);
   fadeTimer = 0;
   fade?.cancel();
@@ -967,13 +977,23 @@ function systemWarnings() {
   let s = {};
   try { s = JSON.parse(alarmNative.status()); } catch {}
   const rows = [];
+  const label=(de,en)=>LANG.lang==='en'?en:de;
+  if (!Object.keys(s).length) rows.push(['warn',label('Gerätestatus nicht verfügbar','Device status unavailable')]);
+  if (s.channelBlocked) rows.push(['warn',label('Weckkanal eingeschränkt – Benachrichtigungen prüfen','Alarm channel restricted – check notifications'),'notifications']);
+  if (armedEnd()) {
+    if (s.silent) rows.push(['warn',label('Ohne Weckton – Klangmixer prüfen','Silent alarm – check sound mixer')]);
+    else if (s.assetOK===false) rows.push(['warn',label('Tondatei fehlt – anderen Ton wählen','Audio missing – select another sound')]);
+    if (s.appVolume>0 && s.appVolume<20) rows.push(['warn',label('Leiser Weckton – Lautstärke in der App erhöhen','Low alarm – raise in-app volume')]);
+    rows.push([s.confirmed?'ok':'',s.confirmed?label('Nächster Alarm von Android bestätigt','Next alarm confirmed by Android'):label('Termin gespeichert, Systembestätigung offen','Saved, system confirmation pending'),null,s.confirmed?'confirmed':'']);
+    if(s.assetOK && !s.silent) rows.push(['ok',label('Tondatei verfügbar','Audio available')]);
+  }
   if (s.exactAlarm === false) rows.push(['warn', t('Exakte Alarme sind nicht erlaubt – der Sonnenaufgang startet evtl. zu spät.'), 'exact']);
   if (s.notifications === false) rows.push(['warn', t('Benachrichtigungen sind aus – ohne sie kann der Wecker die App nicht öffnen.'), 'notifications']);
   if (s.fullScreen === false) rows.push(['warn', t('Vollbild-Benachrichtigungen sind nicht erlaubt – bei gesperrtem Handy öffnet sich die App nicht von selbst.'), 'fullscreen']);
   if (s.alarmChannel && Number.isFinite(s.alarmVolume) && s.alarmVolume < 20) rows.push(['warn', t('Die Wecker-Lautstärke ist sehr niedrig (') + s.alarmVolume + t(' %). Der Weckton läuft darüber.')]);
   if (!s.alarmChannel && Number.isFinite(s.mediaVolume) && s.mediaVolume < 20) rows.push(['warn', t('Die Medienlautstärke ist sehr niedrig (') + s.mediaVolume + t(' %). Der Weckton läuft darüber.')]);
   if (s.batteryFree === false) rows.push(['warn', t('Akku-Optimierung ist an – Android kann den Wecker bremsen. Bitte für Sunrise Clock ausschalten (wie bei der Uhr-App).'), 'battery']);
-  if (!rows.length && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
+  if (!rows.some(row=>row[0]==='warn') && Object.keys(s).length) rows.push(['ok', t('Alle nötigen Freigaben sind erteilt.')]);
   return rows;
 }
 function fillList(list, items) {
@@ -1088,6 +1108,13 @@ async function runDiagnostics() {
   add(fileStore ? 'ok' : 'warn', t('Eigenen Ton speichern'), fileStore ? t('funktioniert') : t('nicht möglich – eigener Ton gilt nur bis zum Neuladen'));
   const controlled = !!navigator.serviceWorker?.controller;
   if (!alarmNative) add(controlled ? 'ok' : '', t('Offline-Betrieb'), controlled ? t('aktiv') : t('nicht aktiv (nur über https verfügbar)'));
+  if (alarmNative) {
+    let s={}; try{s=JSON.parse(alarmNative.status())}catch{}
+    if(s.dnd) add('', 'Android', LANG.lang==='en'?'Do Not Disturb – check alarm exceptions':'Nicht stören aktiv – Wecker-Ausnahmen prüfen');
+    if(s.saver) add('', 'Android', LANG.lang==='en'?'Battery saver active':'Energiesparmodus aktiv');
+    if(s.bluetooth) add('', 'Bluetooth', LANG.lang==='en'?'Device connected – test sound output':'Gerät verbunden – Tonausgabe testen');
+    if(Number.isFinite(s.alarmVolume)) add(s.alarmVolume<20?'warn':'ok',LANG.lang==='en'?'Alarm volume':'Weckerlautstärke',s.alarmVolume+' %');
+  }
   if (alarmNative) systemWarnings().forEach(([cls, text, kind]) => add(cls, 'System', text, kind));
   add(standalone ? 'ok' : '', t('Als App geöffnet'), standalone ? t('ja') : t('nein – im Browser-Tab'));
   if (alarmNative && typeof alarmNative.getLog === 'function') {
@@ -1202,6 +1229,11 @@ stage.addEventListener('click', event => {
   toggleControls();
 });
 document.addEventListener('visibilitychange', () => {
+  if(document.hidden){
+    cancelAnimationFrame(stageFrame);
+    stageFrame=0;
+    ui()?.release?.();
+  }
   if (fadeTimer) closeStage();
   if (!currentRun) { if (!document.hidden) refreshHome(); return; }
   if (document.hidden) { if (isAlarmRun()) currentRun.wasHidden = true; return; }

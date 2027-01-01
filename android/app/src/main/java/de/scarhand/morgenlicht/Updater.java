@@ -115,6 +115,39 @@ final class Updater {
                 .show();
     }
 
+    static void history(Activity activity) {
+        boolean de = german();
+        new AlertDialog.Builder(activity)
+            .setTitle((de ? "Installiert · " : "Installed · ") + "1.0." + installedVersion(activity))
+            .setMessage(de ? "Diese Fassung · Gerätecheck, Nachtuhr, Klangspuren und Updatefortschritt\n\n1.0.32 · Kaminfeuer am Regenfenster\n\n1.0.25 · Wecktests für Android 14 und 16"
+                    : "This build · Device check, night clock, audio layers and update progress\n\n1.0.32 · Fireplace by the rainy window\n\n1.0.25 · Alarm tests for Android 14 and 16")
+            .setPositiveButton("OK",null).show();
+    }
+
+    // Nur einen tatsächlich installierten Versionswechsel melden, nie den Download.
+    static void reportInstall(Activity activity) {
+        SharedPreferences p = activity.getSharedPreferences("update", Context.MODE_PRIVATE);
+        long version = installedVersion(activity);
+        long before = p.getLong("installed",0);
+        long target = p.getLong("target",0);
+        p.edit().putLong("installed",version).apply();
+        if (version <= 0 || (version != target && (before == 0 || version <= before))) return;
+        boolean de = german();
+        String message = "Sunrise Clock 1.0." + version + (de ? " installiert." : " installed.");
+        if (target == version) {
+            String weekly = AlarmScheduler.ringPrefs(activity).getString("weekly","");
+            long expected = p.getLong("expected",0);
+            boolean same = weekly.equals(p.getString("weeklyBefore", ""))
+                    && (expected == AlarmScheduler.plannedEnd(activity)
+                        || (expected > 0 && expected <= System.currentTimeMillis() && AlarmScheduler.hasWeekly(activity)
+                            && AlarmScheduler.plannedEnd(activity) > System.currentTimeMillis()));
+            if (!same) message += de ? " Weckzeiten bitte prüfen." : " Check alarm times.";
+            else if (expected > 0) message += de ? " Weckplan erhalten." : " Schedule retained.";
+        }
+        p.edit().remove("target").remove("expected").remove("weeklyBefore").apply();
+        toast(activity,message);
+    }
+
     private static void install(Activity activity, Release release) {
         boolean german = german();
         // Einmalig nötig: Android muss der App erlauben, Updates zu installieren
@@ -137,36 +170,67 @@ final class Updater {
         }
         if (busy) return;
         busy = true;
-        toast(activity, german ? "Update wird geladen …" : "Downloading update …");
+        android.widget.ProgressBar bar = new android.widget.ProgressBar(activity,null,android.R.attr.progressBarStyleHorizontal);
+        bar.setIndeterminate(true);
+        bar.setMax(100);
+        String title = german ? "Update wird geladen" : "Downloading update";
+        AlertDialog dialog = new AlertDialog.Builder(activity).setTitle(title).setView(bar)
+                .setPositiveButton(german ? "Ausblenden" : "Hide",null).show();
         Context app = activity.getApplicationContext();
         worker.execute(() -> {
             String error = null;
             try {
-                downloadAndInstall(app, release.apkUrl);
+                downloadAndInstall(app, release, percent -> main.post(() -> {
+                    if (activity.isDestroyed() || activity.isFinishing() || !dialog.isShowing()) return;
+                    bar.setIndeterminate(false);
+                    bar.setProgress(percent);
+                    dialog.setTitle(title + " · " + percent + " %");
+                }));
             } catch (Exception e) {
-                error = e.getMessage();
+                error = why(e);
             }
             final String failed = error;
             main.post(() -> {
                 busy = false;
-                if (failed != null) toast(app, (german ? "Update fehlgeschlagen: " : "Update failed: ") + failed);
+                if (activity.isDestroyed() || activity.isFinishing()) return;
+                dialog.dismiss();
+                if (failed == null) {
+                    toast(app, german ? "Download fertig. Installation in Android bestätigen." : "Downloaded. Confirm installation in Android.");
+                } else if (!AlarmService.running()) {
+                    new AlertDialog.Builder(activity).setTitle(german ? "Download fehlgeschlagen" : "Download failed")
+                            .setMessage(failed)
+                            .setPositiveButton(german ? "Erneut versuchen" : "Retry", (d,w) -> install(activity,release))
+                            .setNegativeButton(german ? "Abbrechen" : "Cancel",null).show();
+                }
             });
         });
     }
 
     /** Lädt die APK direkt in eine Installations-Sitzung; Android zeigt danach seinen Bestätigungsdialog. */
-    private static void downloadAndInstall(Context context, String url) throws Exception {
+    private static void downloadAndInstall(Context context, Release release, java.util.function.IntConsumer progress) throws Exception {
         PackageInstaller installer = context.getPackageManager().getPackageInstaller();
         PackageInstaller.SessionParams params = new PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL);
         params.setAppPackageName(context.getPackageName());
         int id = installer.createSession(params);
         try (PackageInstaller.Session session = installer.openSession(id)) {
-            HttpURLConnection connection = open(url);
+            HttpURLConnection connection = open(release.apkUrl);
             try (InputStream in = connection.getInputStream();
                  OutputStream out = session.openWrite(APK_NAME, 0, connection.getContentLengthLong())) {
                 byte[] buffer = new byte[65536];
                 int n;
-                while ((n = in.read(buffer)) > 0) out.write(buffer, 0, n);
+                long size = connection.getContentLengthLong(), written = 0;
+                int previous = -1;
+                while ((n = in.read(buffer)) > 0) {
+                    out.write(buffer, 0, n);
+                    written += n;
+                    if (size > 0) {
+                        int percent = (int)Math.min(100, written * 100 / size);
+                        if (percent > previous) progress.accept(percent);
+                        previous = percent;
+                    }
+                }
+                if (written == 0 || (size > 0 && written != size)) throw new java.io.EOFException("APK");
+                if (AlarmService.running()) throw new IllegalStateException(german() ? "Wecker aktiv" : "Alarm active");
                 session.fsync(out);
             } finally {
                 connection.disconnect();
@@ -175,6 +239,10 @@ final class Updater {
             int flags = PendingIntent.FLAG_UPDATE_CURRENT
                     | (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S ? PendingIntent.FLAG_MUTABLE : 0);
             PendingIntent pending = PendingIntent.getBroadcast(context, 41, status, flags);
+            SharedPreferences p = context.getSharedPreferences("update", Context.MODE_PRIVATE);
+            p.edit().putLong("target",release.version)
+                    .putLong("expected",AlarmScheduler.plannedEnd(context))
+                    .putString("weeklyBefore",AlarmScheduler.ringPrefs(context).getString("weekly","")).commit();
             session.commit(pending.getIntentSender());
         } catch (Exception e) {
             installer.abandonSession(id);
