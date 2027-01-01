@@ -695,6 +695,11 @@
       padding: 14px 20px; color: #141d2a; background: #ffdbb9; border-radius: 22px;
       z-index: 20; pointer-events: none;
     }
+    #demo.oled { background:#000; }
+    #demo.oled #sim { font-size:clamp(34px,var(--clock),24vw); color:#984733; text-shadow:none; }
+    #demo.oled footer, #demo.oled .circle { opacity:.28; }
+    #demo.oled:active footer { opacity:1; }
+    #notice[role=button] { cursor:pointer; }
   </style>
   <main>
     <header>
@@ -892,7 +897,15 @@
           }) +
           (state.warning ? ' · ⚠ ' + state.warning : '')
         : state.message;
-      $('notice').onclick = state.warning ? () => host.diagnostics() : null;
+      const notice = $('notice');
+      if (state.native && state.end && !state.warning)
+        notice.textContent += state.confirmed ? t(' · ✓ Systemalarm',' · ✓ System alarm') : t(' · System prüfen',' · Check system');
+      notice.onclick = state.native ? () => host.diagnostics() : null;
+      if(state.native){
+        notice.setAttribute('role','button');
+        notice.tabIndex=0;
+        notice.onkeydown=e=>{if(e.key==='Enter'||e.key===' '){e.preventDefault();notice.click()}};
+      }
       persist();
       $('profiles').innerHTML = names()
         .map(
@@ -1110,9 +1123,10 @@
         library = d.library;
       }
     } catch {}
+    const defaults = {clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false};
     function restore() {
       let p = profiles[active];
-      Object.assign(s, p.s);
+      Object.assign(s, defaults, p.s);
       days.splice(0, 7, ...p.days);
       times.splice(0, 7, ...p.times);
       selected = p.selected;
@@ -1181,7 +1195,7 @@
       render();
     }
     function sceneMix(i) {
-      return [[audioPlan.sceneTones[i], 80], [9, 0], [9, 0]];
+      return audioPlan.sceneMix(i,s);
     }
     function scenePanel() {
       sheet(
@@ -1262,7 +1276,8 @@
     let ctx,
       nodes = [],
       level = 0,
-      audition = false;
+      audition = false,
+      layerTimer;
     const labels = tones;
     function mixName() {
       if (s.custom) return t('Eigener Weckton','Custom alarm');
@@ -1274,6 +1289,7 @@
             .join(' + ') || tones()[9];
     }
     function silence() {
+      clearTimeout(layerTimer);
       for (let n of nodes) {
         if (n.audio) n.audio.pause();
         else n.osc.stop();
@@ -1289,7 +1305,7 @@
           n.g.gain.setTargetAtTime(
             Math.min(1, (v * s.volume) / 100) * n.weight,
             ctx.currentTime,
-            0.045,
+            n===nodes[1] && s.layers && !s.manual ? 0.45 : 0.045,
           );
     }
     function startAudio(m, v) {
@@ -1317,6 +1333,17 @@
         });
       });
       gain(v);
+      if (s.layers && !s.manual && !s.shuffle && !s.custom && nodes.length===2) {
+        const accent=nodes[1], base=accent.weight;
+        function vary() {
+          if (nodes[1]!==accent) return;
+          const birds=m[1][0]===5;
+          accent.weight=base*(birds && Math.random()<0.4 ? 0 : 0.45+0.55*Math.random());
+          gain(level);
+          layerTimer=setTimeout(vary,4500+Math.random()*11000);
+        }
+        vary();
+      }
     }
     function testMix() {
       startAudio(s.mix, 1);
@@ -1343,6 +1370,8 @@
           '<button class="choice" onclick="s.custom=false;s.manual=false;setScene(selected);sound()">' +
           t('Passenden Szenenton verwenden', 'Use scene sound') +
           '</button>' +
+          '<label class="row">'+t('Zusatzspur bei Szenentönen','Layered scene sounds')+
+          '<input type="checkbox" '+(s.layers && !s.manual && !s.shuffle && !s.custom?'checked':'')+' onchange="s.layers=this.checked;s.manual=s.shuffle=s.custom=false;setScene(selected);sound()"></label>'+
           s.mix
             .map(
               ([i, v], j) =>
@@ -1799,7 +1828,23 @@ function daylight(c, w, h, L, k) {
 }
 let motion = 0,
       drift = 0;
+    let limit = 0, lastLimit = -Infinity, lastPaint = -Infinity, lastScene = -1, lastValue = -1;
     function paint(el, p, i = el.id === 'scene' ? playing : current()) {
+      if (el.id === 'scene' || el.id === 'morningCanvas') {
+        const now = performance.now();
+        if (now - lastLimit >= 10000) {
+          limit = host.graphicsLimit?.() || 0;
+          lastLimit = now;
+          if (limit === 2) life.release?.();
+        }
+        // Die Uhr und der Ton laufen unabhängig von der Bildrate.
+        if (limit && lastScene === i && el.dataset.painted && now-lastPaint < (limit===2 ? 900 : 95) && !(p===1 && lastValue!==1)) return;
+        lastPaint = now;
+        lastScene = i;
+        lastValue = p;
+        el.dataset.painted='1';
+        p = audioPlan.dawnProgress(i,p);
+      }
       motion =
         (el.id === 'scene' || el.id === 'morningCanvas') &&
         !matchMedia('(prefers-reduced-motion: reduce)').matches
@@ -1822,6 +1867,7 @@ let motion = 0,
     });
     /** Kacheln und Startseite zeigen das Foto; nur die große Szene und der Weckbildschirm leben. null = stilles Foto. */
     function alive(el, id, photo, p) {
+      if (typeof limit !== 'undefined' && limit === 2) return null;
       return el.id === 'scene' || el.id === 'morningCanvas' ? life.draw(id, photo, motion * 12, p) : null;
     }
     // Koordinaten beziehen sich auf das Originalfoto, auch bei schmalem Display.
@@ -2329,6 +2375,10 @@ let motion = 0,
         t('Eigene Audiodatei wählen','Choose audio file') + '</button>' +
         (x.install ? '<button class="choice" onclick="host.install()">' + t('App installieren','Install app') + '</button>' : '');
     }
+    function hourPicker(key,label) {
+      return '<label class="row">'+label+'<select onchange="s.'+key+'=Number(this.value);render()">'+
+        Array.from({length:24},(_,h)=>'<option value="'+h+'" '+(h===s[key]?'selected':'')+'>'+String(h).padStart(2,'0')+':00</option>').join('')+'</select></label>';
+    }
     function settings() {
       sheet(
         t('Morgenroutine', 'Morning routine'),
@@ -2365,6 +2415,9 @@ let motion = 0,
             ' min',
           ) +
           toggle(t('Uhr in der Nachtansicht', 'Night clock'), 'night') +
+          range(t('Uhrgröße','Clock size'),'clockSize',35,100,'px') +
+          (init.native ? toggle(t('Beim Laden in der offenen App','While charging with app open'),'autoNight') +
+            hourPicker('fromHour',t('Nacht ab','Night from')) + hourPicker('toHour',t('Bis','Until')) : '') +
           '<label class="row">' +
           t('Sprache', 'Language') +
           '<select onchange="host.language(this.selectedIndex)"><option>Deutsch</option><option ' +
@@ -2377,6 +2430,7 @@ let motion = 0,
           (init.native
             ? '<button class="choice" onclick="host.update()">' +
               t('Nach Updates suchen', 'Check for updates') +
+              '</button><button class="choice" onclick="host.history()">'+t('Versionsverlauf','Version history') +
               '</button>'
             : '<p>' +
               t(
@@ -2414,6 +2468,10 @@ let motion = 0,
       silence();
       clearTimeout(hold);
       cancelAnimationFrame(frame);
+      clearTimeout(clockTimer);
+      life.release?.();
+      lastPaint = -Infinity;
+      $('sim').style.transform='';
       lock?.release();
       lock = null;
       host?.awake?.(false);
@@ -2445,8 +2503,23 @@ let motion = 0,
       }
       g.restore();
     }
+    let clockTimer, autoOpened=false, nightDismissed=false;
+    function autoNight() {
+      if (document.hidden || !s.autoNight || !init.native) return;
+      if (!audioPlan.inWindow(new Date().getHours(),s.fromHour,s.toHour) || !host.charging()) {
+        if(autoOpened && demoEl.open) demoEl.close();
+        autoOpened=nightDismissed=false;
+        return;
+      }
+      if(!nightDismissed && !panelEl.open && !demoEl.open && host.idle()){
+        preview(2);
+        autoOpened=nightDismissed=true;
+      }
+    }
+    setInterval(autoNight,30000);
     function preview(mode = 0, real = false) {
       stop();
+      autoOpened=false;
       let session = seq;
       panelEl.close();
       demoEl.showModal();
@@ -2488,12 +2561,12 @@ let motion = 0,
           : Math.max(1, +target - Date.now() - wait)
         : 12000;
       const stagedNature = !mode && audioPlan.staged(playing, s);
-      const wakeMix = stagedNature ? [[audioPlan.sceneTones[playing], 100]] : tracks;
+      const wakeMix = stagedNature && !s.layers ? [[audioPlan.sceneTones[playing], 100]] : tracks;
       const dawnDuration = real
         ? Math.min(duration, target - audioPlan.dawnStart(+target - duration, +target))
         : duration * Math.min(1, 5 / s.duration);
       let start = Date.now() + wait,
-        stage = mode === 2 ? 'night' : 'rise',
+        stage = 'rise',
         last = -1e4,
         unit = real ? 60000 : 1000,
         backup = false;
@@ -2509,7 +2582,22 @@ let motion = 0,
         mode === 2
           ? endButton
           : '<progress max="1" value="0"></progress><p></p>' + endButton;
-      if (mode !== 2) startAudio(tracks, mode ? 1 : 0);
+      if(mode===2){
+        demoEl.className='oled';
+        demoEl.style.setProperty('--clock',s.clockSize+'px');
+        sim.style.color='';
+        host.nightLight();
+        function minute(){
+          if(session!==seq || !demoEl.open)return;
+          const now=new Date(), angle=now.getMinutes()*2.4;
+          sim.textContent=s.night?fmt(now):'';
+          sim.style.transform='translate('+Math.round(Math.cos(angle)*9)+'px,'+Math.round(Math.sin(angle)*16)+'px)';
+          clockTimer=setTimeout(minute,60000-Date.now()%60000);
+        }
+        minute();
+        return;
+      }
+      startAudio(tracks, mode ? 1 : 0);
       function ring() {
         stage = 'ring';
         start = Date.now();
@@ -2562,14 +2650,12 @@ let motion = 0,
       function draw(ms) {
         if (!demoEl.open || seq !== session) return;
         frame = requestAnimationFrame(draw);
+        if (document.hidden) return;
         let dt = Date.now() - start;
-        if (ms - last < (stage === 'night' || dt < 0 ? 500 : real ? 85 : 42))
+        if (ms - last < (dt < 0 ? 500 : real ? 85 : 42))
           return;
         last = ms;
-        if (stage === 'night') {
-          sim.textContent = s.night ? fmt(new Date()) : '';
-          return;
-        }
+
         if (dt < 0) {
           c.hidden = true;
           sim.textContent = fmt(new Date());
@@ -2650,7 +2736,8 @@ let motion = 0,
         );
         if (stage === 'ring' && stagedNature && !backup)
           gain(0.3 ** (1 - Math.min(1, dt / (real ? 30000 : 4000))));
-        paint(c, p);
+        try { paint(c, p); }
+        catch { c.hidden=true; }
         // Android-App: Display-Helligkeit wie im echten Sonnenaufgang (hochfahren, beim Klingeln voll)
         host?.light?.(
           !mode && stage === 'rise' ? 'sunrise' : stage === 'ring' || stage === 'fade' ? 'ring' : 'off',
@@ -2692,7 +2779,7 @@ let motion = 0,
         }, 400);
     }
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden) flush();
+      if (document.hidden) { flush(); life.release?.(); lastPaint=-Infinity; }
     });
     function live() {
       if (host.state().resume) {
@@ -2722,6 +2809,7 @@ let motion = 0,
         if (panelEl.open) panelEl.close();
         stop();
       },
+      release(){life.release?.();lastPaint=-Infinity},
       draw(canvas, p, scene, sun) {
         const old = s.sun;
         s.sun = sun;

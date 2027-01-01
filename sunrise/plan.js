@@ -52,6 +52,19 @@
       sleep: 0,
     };
   }
+  // Warmes Streulicht setzt je nach Landschaft früher oder später ein.
+  function dawnProgress(scene, value) {
+    const p = Math.min(1, Math.max(0, value));
+    const bias = [0.09,-0.05,0.12,-0.02,0.05,0,0.16,0.07,0.14,-0.08][scene] || 0;
+    return p - bias * 4 * p * (1 - p);
+  }
+  function inWindow(hour, from, to) {
+    return from < to ? hour >= from && hour < to : from !== to && (hour >= from || hour < to);
+  }
+  function sceneMix(scene, s) {
+    const accent = [5,8,3,5,8,9,8,3,8,5][scene];
+    return [[sceneTones[scene],80],[s.layers ? accent : 9,s.layers && accent !== 9 ? 18 : 0],[9,0]];
+  }
   function resolve(data, end) {
     const d = new Date(end),
       n =
@@ -67,7 +80,7 @@
       ? [[pick(s.pool, 2), 85]]
       : s.manual
         ? s.mix
-        : [[sceneTones[scene], 80]];
+        : sceneMix(scene,s);
     const mix = raw
       .slice(0, 3)
       .filter(
@@ -80,16 +93,17 @@
     const tracks = mix.map(([i, k]) => [paths[i], k / total]);
     const backup = tracks.length && s.volume > 0 ? s.backup : 0;
     const stagedNature = staged(scene, s) && tracks.length > 0;
-    const ringTracks = stagedNature ? [[tracks[0][0], 1]] : tracks;
+    const layers = s.layers && !s.manual && !s.shuffle && !s.custom && tracks.length===2 ? true : undefined;
+    const ringTracks = stagedNature && !layers ? [[tracks[0][0], 1]] : tracks;
     return {
       scene,
       stagedNature,
       ringTracks,
-      dawnAsset: 'mix:' + JSON.stringify({ tracks, backup: stagedNature ? 0 : backup }),
+      dawnAsset: 'mix:' + JSON.stringify({ tracks, layers, backup: stagedNature ? 0 : backup }),
       tracks,
       mix,
       backup,
-      asset: 'mix:' + JSON.stringify({ tracks: ringTracks, backup, stagedNature }),
+      asset: 'mix:' + JSON.stringify({ tracks: ringTracks, backup, stagedNature, layers }),
     };
   }
   // Index 0 entspricht einem lokalen Kalendertag mit Tagesnummer 0.
@@ -100,7 +114,7 @@
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
+  const api = { dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

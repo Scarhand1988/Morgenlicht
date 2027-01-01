@@ -33,6 +33,34 @@ final class AlarmSound {
     private static boolean silent;
     private static final Handler handler = new Handler(Looper.getMainLooper());
     private static Runnable ramp;
+    private static Runnable ambience;
+
+    // Nur die optionale zweite Spur bewegt sich. Die Hauptspur bleibt immer hörbar.
+    private static void varyAmbience(long start, long end, boolean birds) {
+        ambience = new Runnable() {
+            private double factor = 0.1, goal = 0.1;
+            private long change;
+            @Override public void run() {
+                synchronized (AlarmSound.class) {
+                    if (ambience != this || tracks.size() < 2) return;
+                    long now = System.currentTimeMillis();
+                    if (now >= change) {
+                        change = now + 4500 + (long)(Math.random() * 11000);
+                        goal = birds && Math.random() < 0.4 ? 0 : 0.45 + Math.random() * 0.55;
+                    }
+                    factor += (goal - factor) * 0.13;
+                    double progress = Math.max(0, Math.min(1, (now-start)/(double)Math.max(1,end-start)));
+                    float weight = (float)(0.18 * factor * (birds ? progress*progress : 0.5+progress/2));
+                    weights.set(1, weight);
+                    try { tracks.get(1).setVolume(lastLevel * weight, lastLevel * weight); }
+                    catch (IllegalStateException ignored) { return; }
+                    handler.postDelayed(this, 250);
+                }
+            }
+        };
+        handler.post(ambience);
+    }
+    private static float lastLevel;
     private static android.media.AudioManager audio;
     private static android.media.AudioFocusRequest focus;
 
@@ -93,6 +121,27 @@ final class AlarmSound {
         try {
             return new org.json.JSONObject(asset.substring(4)).getJSONArray("tracks").length() == 0;
         } catch (org.json.JSONException ignored) { return false; }
+    }
+
+    // Nur lesend prüfen. Ein laufender Weckton darf dabei nie unterbrochen werden.
+    static boolean available(Context context, String asset) {
+        try {
+            if ("custom".equals(asset)) return customFile(context).length() > 0;
+            if (asset.startsWith("mix:")) {
+                org.json.JSONArray list = new org.json.JSONObject(asset.substring(4)).getJSONArray("tracks");
+                for (int i = 0; i < list.length(); i++) {
+                    if (!hasAsset(context, list.getJSONArray(i).getString(0))) return false;
+                }
+                return list.length() > 0;
+            }
+            return hasAsset(context, asset);
+        } catch (Exception ignored) { return false; }
+    }
+
+    private static boolean hasAsset(Context context, String name) throws java.io.IOException {
+        try (AssetFileDescriptor fd = context.getAssets().openFd("www/" + name)) {
+            return fd.getLength() > 0;
+        }
     }
 
     static synchronized boolean audible() {
@@ -158,6 +207,10 @@ final class AlarmSound {
                         throw new IllegalArgumentException("Unbekannte Tondatei");
                     }
                     prepare(context, path, (float) Math.min(1, Math.max(0, track.getDouble(1))));
+                }
+                if (list.length()==2 && mix.optBoolean("layers",false)) {
+                    weights.set(1,0f);
+                    varyAmbience(rampStart, rampEnd, list.getJSONArray(1).getString(0).endsWith("nachtigall.wav"));
                 }
                 // Ein leerer Mix ist ausdrücklich lautlos. Der Dienst darf ihn nicht durch Meer ersetzen.
                 silent = list.length() == 0;
@@ -262,6 +315,8 @@ final class AlarmSound {
     }
 
     private static synchronized void stopPlayer() {
+        if (ambience != null) handler.removeCallbacks(ambience);
+        ambience = null;
         if (ramp != null) handler.removeCallbacks(ramp);
         ramp = null;
         if (backup != null) handler.removeCallbacks(backup);
@@ -294,6 +349,7 @@ final class AlarmSound {
     }
 
     private static synchronized void setLevels(float volume) {
+        lastLevel = volume;
         for (int i = 0; i < tracks.size(); i++) {
             float gain = volume * weights.get(i);
             tracks.get(i).setVolume(gain, gain);

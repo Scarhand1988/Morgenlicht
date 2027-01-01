@@ -191,7 +191,10 @@ public class MainActivity extends Activity {
         }
 
         // Update-Suche nur bei normalem Öffnen, nie wenn der Wecker die App geöffnet hat
-        if (savedInstanceState == null && !alarmLaunch && !AlarmService.running()) Updater.autoCheck(this);
+        if (savedInstanceState == null && !alarmLaunch && !AlarmService.running()) {
+            Updater.reportInstall(this);
+            Updater.autoCheck(this);
+        }
     }
 
     @Override
@@ -529,6 +532,29 @@ public class MainActivity extends Activity {
 
         /** "Nach Updates suchen" in den Einstellungen. */
         @JavascriptInterface
+        public int graphicsLimit() {
+            PowerManager power = getSystemService(PowerManager.class);
+            if (power == null) return 0;
+            if (Build.VERSION.SDK_INT >= 29) {
+                int thermal = power.getCurrentThermalStatus();
+                if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) return 2;
+                if (thermal >= PowerManager.THERMAL_STATUS_MODERATE) return 1;
+            }
+            return power.isPowerSaveMode() ? 1 : 0;
+        }
+
+        @JavascriptInterface
+        public boolean charging() {
+            android.os.BatteryManager battery = getSystemService(android.os.BatteryManager.class);
+            return battery != null && battery.isCharging();
+        }
+
+        @JavascriptInterface
+        public void history() {
+            runOnUiThread(() -> Updater.history(MainActivity.this));
+        }
+
+        @JavascriptInterface
         public void checkUpdate() {
             runOnUiThread(() -> Updater.check(MainActivity.this, true));
         }
@@ -598,7 +624,28 @@ public class MainActivity extends Activity {
                 int volume = audio.getStreamVolume(AudioManager.STREAM_MUSIC) * 100 / max;
                 int alarmMax = Math.max(1, audio.getStreamMaxVolume(AudioManager.STREAM_ALARM));
                 int alarmVolume = audio.getStreamVolume(AudioManager.STREAM_ALARM) * 100 / alarmMax;
-                return "{\"exactAlarm\":" + exact + ",\"notifications\":" + enabled + ",\"fullScreen\":" + full
+                android.app.NotificationChannel channel = notes.getNotificationChannel(AlarmService.CHANNEL);
+                boolean blocked = channel != null && channel.getImportance() < NotificationManager.IMPORTANCE_HIGH;
+                AlarmManager.AlarmClockInfo next = alarms.getNextAlarmClock();
+                boolean confirmed = next != null && next.getShowIntent() != null
+                        && getPackageName().equals(next.getShowIntent().getCreatorPackage())
+                        && next.getTriggerTime() == AlarmScheduler.plannedEnd(MainActivity.this);
+                android.content.SharedPreferences ring = AlarmScheduler.ringPrefs(MainActivity.this);
+                String asset = ring.getString("asset", "sounds/meer.wav");
+                int appVolume = Math.round(ring.getFloat("volume", 0.8f) * 100);
+                boolean bluetooth = false;
+                for (android.media.AudioDeviceInfo device : audio.getDevices(AudioManager.GET_DEVICES_OUTPUTS)) {
+                    int type = device.getType();
+                    if (type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_A2DP
+                            || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
+                            || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) bluetooth = true;
+                }
+                return "{\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
+                        + ",\"appVolume\":" + appVolume + ",\"silent\":" + (appVolume == 0 || AlarmSound.silentMix(asset))
+                        + ",\"assetOK\":" + AlarmSound.available(MainActivity.this, asset)
+                        + ",\"dnd\":" + (notes.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL)
+                        + ",\"saver\":" + power.isPowerSaveMode() + ",\"bluetooth\":" + bluetooth
+                        + ",\"exactAlarm\":" + exact + ",\"notifications\":" + enabled + ",\"fullScreen\":" + full
                         + ",\"batteryFree\":" + battery + ",\"mediaVolume\":" + volume
                         + ",\"alarmVolume\":" + alarmVolume + ",\"alarmChannel\":true}";
             } catch (RuntimeException e) {

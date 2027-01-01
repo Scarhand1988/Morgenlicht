@@ -267,6 +267,13 @@ try {
   await check('Seite ist wieder bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
   await check('Wecker nach dem Öffnen wieder angemeldet', systemAlarm, '2027-01-13 05:04');
 
+  title('Nachtansicht und stummer Alarm');
+  await page(`${UI}.preview(2)`);
+  await check('OLED-Nachtansicht', () => page(`${UI}.document.getElementById('demo').classList.contains('oled')`),true);
+  await page(`${UI}.document.getElementById('demo').close()`);
+  await page(`${UI}.setScene(5)`);
+  await check('Pure Light bleibt stumm', () => page('JSON.parse(alarmNative.status()).silent'), true);
+
   title('Szenentöne');
   const ringPrefsXml = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/ring.xml`);
   // Szene 0 ausdrücklich wählen: Die Seite speichert ihren Zustand (localStorage) nur gebündelt. Ein Stopp kurz
@@ -275,7 +282,7 @@ try {
   await check('Alpenmorgen nutzt reinen Naturton', () => ringPrefsXml().includes('sunrise/10.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
   await page(`${UI}.setScene(6)`);
   await check('Schweden nutzt Regen und Kamin ohne Melodie', () => ringPrefsXml().includes('sunrise/15.mp3') && !ringPrefsXml().includes('sunrise/17.mp3'), true);
-  for (const [scene, sound] of [[7, 18], [8, 19], [9, 20]]) {
+  for (const [scene, sound] of [[1,11],[2,12],[3,13],[4,14],[7,18],[8,19],[9,20]]) {
     await page(`${UI}.setScene(${scene})`);
     await check(`Naturton für Szene ${scene}`, () => ringPrefsXml().includes(`sunrise/${sound}.mp3`), true);
   }
@@ -317,13 +324,54 @@ try {
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
 
+  title('Regen am Fenster bei gesperrtem Display');
+  await page(`${UI}.setScene(6)`);
+  await check('Regen gewählt', () => ringPrefsXml().includes('sunrise/15.mp3'), true);
   title('Im Sonnenaufgang ausschalten gilt nur für heute');
   await lock();
   await setClock('2027-01-14 04:43:50');
   await check('Sonnenaufgang läuft', phase, 'sunrise', 60);
+  await check('Display bei Regen eingeschaltet',awake,true);
+  await check('Regenbild sichtbar',()=>page("!document.getElementById('morningCanvas').hidden && document.getElementById('morningCanvas').width > 0"),true);
   await page("document.getElementById('stop').click()");
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Freitag', systemAlarm, '2027-01-15 05:04');
+
+  // Die ersten beiden Tage decken Alpen und Regen ab. Die übrigen Szenen erhalten
+  // jeweils einen eigenen Wecktermin. Der Zeitsprung bleibt unter sieben Tagen.
+  const mornings = [15,18,19,20,21,22,25,26,27];
+  for (const [index, scene] of [1,2,3,4,5,7,8,9].entries()) {
+    title('Gesperrtes Display · Szene ' + scene);
+    await page(`${UI}.setScene(${scene})`);
+    await check('Szene übernommen',()=>page('window.Sunrise.routine().selected'),scene);
+    if(scene===1){
+      sh('dumpsys battery unplug; cmd power set-mode 1');
+      await check('Energiesparmodus aktiv',()=>page('JSON.parse(alarmNative.status()).saver'),true);
+    }
+    if(scene===2){
+      sh('cmd notification set_dnd alarms');
+      await check('Nicht stören mit Wecker-Ausnahme',()=>page('JSON.parse(alarmNative.status()).dnd'),true);
+    }
+    await lock();
+    await check('Display aus',awake,false);
+    await setClock(`2027-01-${mornings[index]} 04:43:50`);
+    await check('Licht startet',phase,'sunrise',60);
+    await check('Display an',awake,true);
+    await check('Gewählte Szene läuft',()=>page('activeMix().scene'),scene);
+    await check('Bild sichtbar',()=>page("!document.getElementById('morningCanvas').hidden"),true);
+    const mem=sh('dumpsys meminfo '+PKG).match(/TOTAL PSS:\s*(\d+)/);
+    if(mem) report.push('Szene '+scene+' · App-PSS im Emulator '+mem[1]+' KiB');
+    if(scene===1 || scene===2){
+      await setClock(`2027-01-${mornings[index]} 05:03:48`);
+      await check('Weckton im Sondermodus',()=>sounding() && foreground(),true,60);
+      await page("document.getElementById('awakeBtn').click()");
+      if(scene===1) sh('cmd power set-mode 0; dumpsys battery reset');
+      if(scene===2) sh('cmd notification set_dnd off');
+    } else {
+      await page("document.getElementById('stop').click()");
+    }
+    await check('Nächster Termin',systemAlarm,`2027-01-${mornings[index+1]} 05:04`);
+  }
 
   title('Neustart in der Nacht, Handy noch nicht entsperrt');
   sh('locksettings set-pin 1234');
@@ -333,12 +381,12 @@ try {
   await root();
   sh('cmd alarm set-timezone Europe/Berlin'); // geht auf neueren Emulatoren beim Neustart verloren
   await check('Handy ist noch gesperrt (vor dem ersten Entsperren)', () => /RUNNING_LOCKED/.test(sh('dumpsys user')), true, 60);
-  await check('Android kennt den Wecker noch', systemAlarm, '2027-01-15 05:04', 60);
-  await setClock('2027-01-15 05:03:45');
+  await check('Android kennt den Wecker noch', systemAlarm, '2027-01-27 05:04', 60);
+  await setClock('2027-01-27 05:03:45');
   await check('Klingelt ohne Entsperren', () => sounding() && foreground(), true, 60);
   sh(`am broadcast -a ${PKG}.DISMISS -n ${PKG}/.AlarmReceiver`);
   await check('Ton ist aus', sounding, false);
-  await check('Android weckt am Montag', systemAlarm, '2027-01-18 05:04');
+  await check('Android weckt am Donnerstag', systemAlarm, '2027-01-28 05:04');
 } catch (error) {
   failed++;
   const line = 'FEHLER Abbruch: ' + (error.stack || error);
