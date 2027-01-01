@@ -532,6 +532,18 @@ public class MainActivity extends Activity {
 
         /** "Nach Updates suchen" in den Einstellungen. */
         @JavascriptInterface
+        public int graphicsLimit() {
+            PowerManager power = getSystemService(PowerManager.class);
+            if (power == null) return 0;
+            if (Build.VERSION.SDK_INT >= 29) {
+                int thermal = power.getCurrentThermalStatus();
+                if (thermal >= PowerManager.THERMAL_STATUS_SEVERE) return 2;
+                if (thermal >= PowerManager.THERMAL_STATUS_MODERATE) return 1;
+            }
+            return power.isPowerSaveMode() ? 1 : 0;
+        }
+
+        @JavascriptInterface
         public boolean charging() {
             android.os.BatteryManager battery = getSystemService(android.os.BatteryManager.class);
             return battery != null && battery.isCharging();

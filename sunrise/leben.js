@@ -597,13 +597,14 @@
       const gl = shown && shown.stage && shown.stage.gl;
       if (shown) shown.stage = null;
       shown = null;
-      const free = gl && gl.getExtension('WEBGL_lose_context');
-      if (free) free.loseContext();
+      try { gl?.getExtension('WEBGL_lose_context')?.loseContext(); }
+      catch { /* Aufräumen darf das Beenden des Weckers nicht blockieren. */ }
     }
     function build(scene, photo) {
       const canvas = page.canvas();
-      canvas.width = photo.naturalWidth;
-      canvas.height = photo.naturalHeight;
+      const scale = scene.reduced ? 0.65 : 1;
+      canvas.width = Math.max(1,Math.round(photo.naturalWidth * scale));
+      canvas.height = Math.max(1,Math.round(photo.naturalHeight * scale));
       const stage = { canvas };
       canvas.addEventListener('webglcontextlost', () => { if (scene.stage === stage) dead = true; });
       const gl = canvas.getContext('webgl', {
@@ -656,6 +657,11 @@
       last = now;
       // Lange Pausen (verdeckte Seite, sekündlicher Takt) sagen nichts über das Tempo.
       if (gap > SLOW_MS && gap < 900) slow++; else if (gap <= SLOW_MS) slow = 0;
+      if (!live.reduced && slow >= SLOW_FRAMES/2) {
+        release();
+        shown = live;
+        live.reduced = true;
+      }
       if (slow >= SLOW_FRAMES) { live.broken = true; release(); return null; }
       try {
         live.stage = live.stage || build(live, photo);

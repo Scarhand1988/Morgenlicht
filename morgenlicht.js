@@ -127,6 +127,9 @@ window.Sunrise={
   },
   routine(){return routine},
   /** V6-Vorschau oder -Einschlaflicht läuft: In der Android-App bleibt das Display so lange an. */
+  graphicsLimit(){
+    try{return alarmNative?.graphicsLimit?.() || 0}catch{return 0}
+  },
   charging(){try{return !!alarmNative?.charging?.()}catch{return false}},
   idle(){return !currentRun && !starting && stage.hidden && !document.querySelector('dialog[open]')},
   nightLight(){setBacklight(0.01)},

@@ -202,3 +202,15 @@ test('Vorschau gibt die Grafik frei und kann dieselbe Szene neu starten',()=>{
   assert.equal(life.draw(6,photo,2,0.6),canvas);
   assert.equal(state.contexts,2);
 });
+
+test('Bei anhaltendem Ruckeln sinkt vor dem Standbild die Auflösung',()=>{
+  const {life,state,canvas}=setup();
+  life.draw(6,photo,1,0.2);
+  assert.equal(canvas.width,photo.naturalWidth);
+  for(let i=0;i<SLOW_FRAMES/2;i++){
+    state.time+=SLOW_MS+30;
+    assert.ok(life.draw(6,photo,1,0.3));
+  }
+  assert.equal(canvas.width,Math.round(photo.naturalWidth*0.65));
+  assert.equal(state.freed,1);
+});

@@ -91,9 +91,9 @@ final class Updater {
                 if (found == null) {
                     if (manual) toast(activity, (german ? "Keine Verbindung zu GitHub. Bitte später erneut versuchen."
                             : "Could not reach GitHub. Please try again later.") + (why == null ? "" : " (" + why + ")"));
-                } else if (found.version > installed) {
+                } else if (found.version > installed && !AlarmService.running()) {
                     offer(activity, found);
-                } else if (manual) {
+                } else if (manual && !AlarmService.running()) {
                     toast(activity, german ? "Du hast schon die neueste Version (1.0." + installed + ")."
                             : "You already have the latest version (1.0." + installed + ").");
                 }
@@ -131,7 +131,8 @@ final class Updater {
         long before = p.getLong("installed",0);
         long target = p.getLong("target",0);
         p.edit().putLong("installed",version).apply();
-        if (version <= 0 || (version != target && (before == 0 || version <= before))) return;
+        if (version <= 0 || (version != target && version != p.getLong("replaced",0)
+                && (before == 0 || version <= before))) return;
         boolean de = german();
         String message = "Sunrise Clock 1.0." + version + (de ? " installiert." : " installed.");
         if (target == version) {
@@ -144,7 +145,7 @@ final class Updater {
             if (!same) message += de ? " Weckzeiten bitte prüfen." : " Check alarm times.";
             else if (expected > 0) message += de ? " Weckplan erhalten." : " Schedule retained.";
         }
-        p.edit().remove("target").remove("expected").remove("weeklyBefore").apply();
+        p.edit().remove("replaced").remove("target").remove("expected").remove("weeklyBefore").apply();
         toast(activity,message);
     }
 
