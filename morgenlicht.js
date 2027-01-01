@@ -495,7 +495,7 @@ function enterPhase(run, phase, now) {
   }
   if (phase === 'ring' && !run.ringing) startRing(run, now);
   setText('phase', phaseLabel(phase, run));
-  if (phase === 'ring') $('snoozeBtn').focus();
+  if (phase === 'ring') $(canSnooze(run) ? 'snoozeBtn' : 'awakeBtn').focus();
 }
 function startDawnWhenDue(run, now) {
   if (volume() <= 0 || !run.dawnSound || run.dawnStarted || run.preview) return;
@@ -894,7 +894,7 @@ function finish(reason) {
     showAgenda();
   }
   run.trigger?.focus();
-  if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger){
+  if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger && profilePlan.volumeAt(routine.s,run.end)>0){
     ui()?.fade(activeMix(run.end).mix,routine.s.linger,profilePlan.volumeAt(routine.s,run.end)*100);
   }
   refreshHome();

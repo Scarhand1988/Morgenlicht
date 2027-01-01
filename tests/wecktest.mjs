@@ -317,6 +317,8 @@ try {
     report.push(label+' (emulator) '+[...memory,...battery].join(' ').trim());
   }
   sample('Vor Sonnenaufgang');
+  await page("(() => {const ui="+UI+"; ui.settings(); const field=ui.document.getElementById('maxSnooze'); field.value='1'; field.onchange(); ui.saveProfile(); ui.flush();})()");
+  await check('Eine Schlummerpause erlaubt',()=>page('alarmNative.canSnooze()'),true);
   title('Nacht bei gesperrtem Handy, Sonnenaufgang 04:44');
   await lock();
   await check('Bildschirm ist aus', awake, false);
@@ -347,11 +349,13 @@ try {
   sh(`date @${Math.round(again / 1000) - 15}`);
   await check('Klingelt nach dem Schlummern wieder', () => sounding() && foreground(), true, 60);
 
+  await check('Nach einer Pause ist die Grenze erreicht',()=>page('alarmNative.canSnooze()'),false);
   title('Aufstehen: Der nächste Tag ist gestellt');
   await page("document.getElementById('awakeBtn').click()");
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
 
+  await check('Am Folgetag ist Schlummern wieder möglich',()=>page('alarmNative.canSnooze()'),true);
   title('Regen am Fenster bei gesperrtem Display');
   await page(`${UI}.setScene(6)`);
   await check('Regen gewählt', () => ringPrefsXml().includes('sunrise/15.mp3'), true);

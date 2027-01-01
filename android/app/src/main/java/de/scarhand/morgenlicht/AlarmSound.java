@@ -229,7 +229,7 @@ final class AlarmSound {
                                 if (silent) {
                                     play(context, "sounds/meer.wav", target, System.currentTimeMillis(), System.currentTimeMillis() + 30_000, 0.3);
                                 } else {
-                                    setLevels((float) Math.min(1, target * 1.25));
+                                    boost((float) Math.min(1, target * 1.25));
                                 }
                                 AlarmLog.add(context, "Naturton verstärkt", "Nature sound boosted");
                             }
@@ -275,6 +275,25 @@ final class AlarmSound {
         };
         handler.postDelayed(ramp, STEP_MS);
         return true;
+    }
+
+    // Sanft vom aktuellen Pegel aus verstärken. stopPlayer entfernt auch diese Rampe.
+    private static void boost(float target) {
+        if (ramp != null) handler.removeCallbacks(ramp);
+        final float initial = lastLevel;
+        final long start = android.os.SystemClock.uptimeMillis();
+        ramp = new Runnable() {
+            @Override public void run() {
+                synchronized (AlarmSound.class) {
+                    if (player == null || ramp != this) return;
+                    float p = Math.min(1f,(android.os.SystemClock.uptimeMillis()-start)/3000f);
+                    try { setLevels(initial + (target-initial)*p*p*(3-2*p)); }
+                    catch (IllegalStateException ignored) { return; }
+                    if (p < 1) handler.postDelayed(this,80);
+                }
+            }
+        };
+        handler.post(ramp);
     }
 
     private static float level(double max, double p, double floor) {

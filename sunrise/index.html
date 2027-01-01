@@ -857,6 +857,7 @@
           : gap === 1
             ? t('Morgen', 'Tomorrow')
             : week()[(end.getDay() + 6) % 7]) +
+        (gap>6 ? ' '+end.toLocaleDateString(s.en?'en-GB':'de-DE') : '') +
         ' · in ' +
         Math.floor(mins / 60) +
         ' h ' +
@@ -1016,7 +1017,7 @@
           '<small>' +
           mixName() +
           ' · ' +
-          s.volume +
+          Math.round(100*audioPlan.volumeAt(s,real || d)) +
           ' %</small>',
       );
       put(
@@ -2391,7 +2392,8 @@ let motion = 0,
         '<button class="choice" onclick="exception(\'pause\',\'\')">'+t('Pause beenden','End pause')+'</button>'+
         '<label class="row">'+t('Feiertag auslassen','Skip holiday')+'<input type="date" min="'+today+'" onchange="exception(\'add\',this.value)"></label>'+
         s.holidays.filter(d=>safe(d) && d>=today).map(d=>'<button class="choice" onclick="exception(\'remove\',\''+d+'\')">'+d+' ×</button>').join('')+
-        '<p>'+t('Nächster Termin im Plan','Next scheduled time')+' · '+next().d.toLocaleString(s.en?'en-GB':'de-DE')+'</p>');
+        '<p>'+t('Verbleibende Zeit bis zum Wecken','Time left until alarm')+' · '+until(next().d)+'</p>'+
+        '<p>'+t('Nächster Termin im Plan' ,'Next scheduled time')+' · '+next().d.toLocaleString(s.en?'en-GB':'de-DE')+'</p>');
     }
     function extraControls() {
       const x = host.extras();
@@ -2403,7 +2405,7 @@ let motion = 0,
         (x.canVibrate && init.native ? toggle(t('Bei Vibration zuerst 3 s vibrieren, dann Ton (ohne Frühton)','Vibrate first for 3 s, then sound (no dawn audio)'),'preBuzz') : '') +
         (init.native ? toggle(t('Lautstärketasten zum Schlummern','Volume keys to snooze'),'keys')+
           toggle(t('Android-Weckton nach 5 min bei hörbarem Alarm','Android alarm after 5 min for audible alarms'),'safety') : '') +
-        '<label class="row">'+t('Max. Schlummerpausen','Snooze limit')+'<select onchange="s.maxSnooze=+this.value;render()">'+
+        '<label class="row">'+t('Max. Schlummerpausen','Snooze limit')+'<select id="maxSnooze" onchange="s.maxSnooze=+this.value;render()">'+
         [-1,0,1,2,3,5].map(m=>'<option value="'+m+'" '+(m===s.maxSnooze?'selected':'')+'>'+(m<0?'∞':m)+'</option>').join('')+'</select></label>'+
         `<label class="row">${t('Schlummerdauer','Snooze')}
         <select onchange="host.change('snooze',this.value)">

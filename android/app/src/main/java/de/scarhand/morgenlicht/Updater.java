@@ -51,6 +51,7 @@ final class Updater {
 
     /** Beim App-Start: höchstens alle 12 Stunden still nachsehen, nur bei neuer Version nachfragen. */
     static void autoCheck(Activity activity) {
+        if (AlarmScheduler.protectWake(activity)) return;
         SharedPreferences p = activity.getSharedPreferences("update", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (now - p.getLong("lastCheck", 0) < AUTO_INTERVAL) return;
