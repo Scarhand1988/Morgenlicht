@@ -444,3 +444,24 @@ test('Verdeckte Weckansicht beendet den Bildtakt',()=>{
   run('animateStage(1234)');
   assert.equal(run('stageFrame'),0);
 });
+
+test('Wochenendlautstärke wird nach lokaler Weckzeit gewählt, auch bei 0 %',()=>{
+  const {volumeAt}=require('../sunrise/plan.js');
+  const s={volume:55,weekendVolume:0,splitVolume:true};
+  assert.equal(volumeAt(s,new Date(2027,0,1,23)),.55);
+  assert.equal(volumeAt(s,new Date(2027,0,2,0)),0);
+  assert.equal(volumeAt(s,new Date(2027,0,3,23)),0);
+  assert.equal(volumeAt(s,new Date(2027,0,4,0)),.55);
+});
+test('Schlummergrenze auf der Seite und nach nativem Neustart',()=>{
+  const {src,box,run}=stageSandbox({alarmNative:null,routine:{s:{maxSnooze:1}}});
+  run(src.slice(src.indexOf('function canSnooze('),src.indexOf('function snoozeAlarm(')));
+  assert.equal(box.canSnooze({ringCount:0}),true);
+  assert.equal(box.canSnooze({ringCount:1}),false);
+  box.alarmNative={canSnooze:()=>false};
+  assert.equal(box.canSnooze({ringCount:0}),false);
+});
+test('Oberfläche lässt sich als JavaScript laden',()=>{
+  const html=fs.readFileSync('sunrise/index.html','utf8');
+  new (require('node:vm').Script)(html.split('<script>')[1].split('</script>')[0]);
+});

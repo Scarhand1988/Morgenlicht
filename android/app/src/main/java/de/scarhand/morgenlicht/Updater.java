@@ -51,6 +51,7 @@ final class Updater {
 
     /** Beim App-Start: höchstens alle 12 Stunden still nachsehen, nur bei neuer Version nachfragen. */
     static void autoCheck(Activity activity) {
+        if (AlarmScheduler.protectWake(activity)) return;
         SharedPreferences p = activity.getSharedPreferences("update", Context.MODE_PRIVATE);
         long now = System.currentTimeMillis();
         if (now - p.getLong("lastCheck", 0) < AUTO_INTERVAL) return;
@@ -60,6 +61,10 @@ final class Updater {
 
     /** "Nach Updates suchen": meldet auch, wenn alles aktuell ist oder keine Verbindung besteht. */
     static void check(Activity activity, boolean manual) {
+        if (AlarmScheduler.protectWake(activity)) {
+            if (manual) toast(activity, german() ? "Update nach dem Wecken möglich" : "Update after your alarm");
+            return;
+        }
         if (busy) return;
         busy = true;
         boolean german = german();
@@ -86,7 +91,7 @@ final class Updater {
             final String why = reason;
             main.post(() -> {
                 busy = false;
-                if (activity.isFinishing() || activity.isDestroyed()) return;
+                if (AlarmScheduler.protectWake(activity) || activity.isFinishing() || activity.isDestroyed()) return;
                 long installed = installedVersion(activity);
                 if (found == null) {
                     if (manual) toast(activity, (german ? "Keine Verbindung zu GitHub. Bitte später erneut versuchen."
@@ -150,6 +155,10 @@ final class Updater {
     }
 
     private static void install(Activity activity, Release release) {
+        if (AlarmScheduler.protectWake(activity)) {
+            toast(activity, german() ? "Wecker aktiv" : "Alarm active");
+            return;
+        }
         boolean german = german();
         // Einmalig nötig: Android muss der App erlauben, Updates zu installieren
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && !activity.getPackageManager().canRequestPackageInstalls()) {
@@ -231,7 +240,7 @@ final class Updater {
                     }
                 }
                 if (written == 0 || (size > 0 && written != size)) throw new java.io.EOFException("APK");
-                if (AlarmService.running()) throw new IllegalStateException(german() ? "Wecker aktiv" : "Alarm active");
+                if (AlarmScheduler.protectWake(context)) throw new IllegalStateException(german() ? "Wecker aktiv" : "Alarm active");
                 session.fsync(out);
             } finally {
                 connection.disconnect();
@@ -244,6 +253,7 @@ final class Updater {
             p.edit().putLong("target",release.version)
                     .putLong("expected",AlarmScheduler.plannedEnd(context))
                     .putString("weeklyBefore",AlarmScheduler.ringPrefs(context).getString("weekly","")).commit();
+            if (AlarmScheduler.protectWake(context)) throw new IllegalStateException(german() ? "Wecker aktiv" : "Alarm active");
             session.commit(pending.getIntentSender());
         } catch (Exception e) {
             installer.abandonSession(id);

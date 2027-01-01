@@ -162,6 +162,10 @@ final class AlarmSound {
         for (String path : new String[]{"sounds/meer.wav", "sounds/regen.wav", "sounds/wald.wav"}) {
             if (play(context, path, level, now, now + 30_000, 0.1) && audible()) return true;
         }
+        return systemTone(context,level);
+    }
+
+    static synchronized boolean systemTone(Context context, double level) {
         stopPlayer();
         try {
             android.net.Uri uri = android.media.RingtoneManager.getActualDefaultRingtoneUri(context, android.media.RingtoneManager.TYPE_ALARM);
@@ -225,7 +229,7 @@ final class AlarmSound {
                                 if (silent) {
                                     play(context, "sounds/meer.wav", target, System.currentTimeMillis(), System.currentTimeMillis() + 30_000, 0.3);
                                 } else {
-                                    setLevels((float) Math.min(1, target * 1.25));
+                                    boost((float) Math.min(1, target * 1.25));
                                 }
                                 AlarmLog.add(context, "Naturton verstärkt", "Nature sound boosted");
                             }
@@ -266,11 +270,30 @@ final class AlarmSound {
                 } catch (IllegalStateException ignored) {
                     return;
                 }
-                if (p < 1) handler.postDelayed(this, STEP_MS);
+                if (p < 1) handler.postDelayed(this, span > 120_000 && p < .8 ? 1_000L : STEP_MS);
             }
         };
         handler.postDelayed(ramp, STEP_MS);
         return true;
+    }
+
+    // Sanft vom aktuellen Pegel aus verstärken. stopPlayer entfernt auch diese Rampe.
+    private static void boost(float target) {
+        if (ramp != null) handler.removeCallbacks(ramp);
+        final float initial = lastLevel;
+        final long start = android.os.SystemClock.uptimeMillis();
+        ramp = new Runnable() {
+            @Override public void run() {
+                synchronized (AlarmSound.class) {
+                    if (player == null || ramp != this) return;
+                    float p = Math.min(1f,(android.os.SystemClock.uptimeMillis()-start)/3000f);
+                    try { setLevels(initial + (target-initial)*p*p*(3-2*p)); }
+                    catch (IllegalStateException ignored) { return; }
+                    if (p < 1) handler.postDelayed(this,80);
+                }
+            }
+        };
+        handler.post(ramp);
     }
 
     private static float level(double max, double p, double floor) {

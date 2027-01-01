@@ -75,6 +75,16 @@ public class MainActivity extends Activity {
             + "}catch(e){}})();";
 
     private WebView web;
+
+    @Override public boolean onKeyDown(int keyCode, android.view.KeyEvent event) {
+        if ((keyCode == android.view.KeyEvent.KEYCODE_VOLUME_UP || keyCode == android.view.KeyEvent.KEYCODE_VOLUME_DOWN)
+                && AlarmService.running() && AlarmScheduler.ringPrefs(this).getBoolean("keys",false)
+                && AlarmScheduler.canSnooze(this) && web != null) {
+            if (event.getRepeatCount() == 0) web.evaluateJavascript("window.snoozeAlarm?.()", null);
+            return true;
+        }
+        return super.onKeyDown(keyCode,event);
+    }
     private boolean backInProgress;
     private WebViewAssetLoader loader;
     private ValueCallback<Uri[]> fileCallback;
@@ -441,6 +451,7 @@ public class MainActivity extends Activity {
 
         @JavascriptInterface
         public boolean schedule(double start, double end) {
+            if (start == 0) return AlarmScheduler.snoozeUntil(MainActivity.this,(long) end);
             return AlarmScheduler.schedule(MainActivity.this, (long) start, (long) end);
         }
 
@@ -509,6 +520,23 @@ public class MainActivity extends Activity {
         }
 
         /** Ton, Lautstärke, Schlummerzeit, Vibration und nächster Wiederholungstermin für das Klingeln ohne Seite. */
+        @JavascriptInterface
+        public boolean canSnooze() { return AlarmScheduler.canSnooze(MainActivity.this); }
+
+        @JavascriptInterface
+        public void setOptions(String data) {
+            try {
+                org.json.JSONObject o = new org.json.JSONObject(data);
+                AlarmScheduler.ringPrefs(MainActivity.this).edit()
+                    .putInt("weekday", Math.min(100,o.optInt("weekday",-1)))
+                    .putInt("weekend", Math.min(100,o.optInt("weekend",-1)))
+                    .putInt("max",o.optInt("max",-1))
+                    .putBoolean("keys",o.optBoolean("keys"))
+                    .putBoolean("preBuzz",o.optBoolean("preBuzz"))
+                    .putBoolean("safety",o.optBoolean("safety")).apply();
+            } catch (org.json.JSONException ignored) {}
+        }
+
         @JavascriptInterface
         public void setRing(String asset, double volume, double snoozeMin, boolean vibrate, double nextStart, double nextEnd) {
             AlarmScheduler.setRing(MainActivity.this, asset, volume, (int) snoozeMin, vibrate, (long) nextStart, (long) nextEnd);
@@ -627,6 +655,7 @@ public class MainActivity extends Activity {
                 android.app.NotificationChannel channel = notes.getNotificationChannel(AlarmService.CHANNEL);
                 boolean blocked = channel != null && channel.getImportance() < NotificationManager.IMPORTANCE_HIGH;
                 AlarmManager.AlarmClockInfo next = alarms.getNextAlarmClock();
+                boolean earlier = next != null && next.getTriggerTime() < AlarmScheduler.plannedEnd(MainActivity.this);
                 boolean confirmed = next != null && next.getShowIntent() != null
                         && getPackageName().equals(next.getShowIntent().getCreatorPackage())
                         && next.getTriggerTime() == AlarmScheduler.plannedEnd(MainActivity.this);
@@ -640,7 +669,7 @@ public class MainActivity extends Activity {
                             || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                             || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) bluetooth = true;
                 }
-                return "{\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
+                return "{\"earlier\":" + earlier + ",\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
                         + ",\"appVolume\":" + appVolume + ",\"silent\":" + (appVolume == 0 || AlarmSound.silentMix(asset))
                         + ",\"assetOK\":" + AlarmSound.available(MainActivity.this, asset)
                         + ",\"dnd\":" + (notes.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL)

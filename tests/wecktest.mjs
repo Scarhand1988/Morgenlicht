@@ -249,6 +249,27 @@ try {
   await page(`${UI}.useProfile(0)`);
   await check('Profil Arbeit: wieder 05:04', systemAlarm, '2027-01-13 05:04');
 
+  title('Ausnahmen ändern nur die betroffenen Nächte');
+  const changePlan = async (key,value) => {
+    await page(UI+".exception("+JSON.stringify(key)+","+JSON.stringify(value)+");"+UI+".document.getElementById('panel').close()");
+  };
+  await changePlan('skip',true);
+  await check('Morgen entfällt',systemAlarm,'2027-01-14 05:04');
+  await changePlan('once','07:15');
+  await check('Nur morgen 07:15',systemAlarm,'2027-01-13 07:15');
+  await changePlan('pause','2027-01-17');
+  await check('Urlaub einschließlich Sonntag',systemAlarm,'2027-01-18 05:04');
+  await changePlan('add','2027-01-18');
+  await check('Zusätzlicher freier Montag',systemAlarm,'2027-01-19 05:04');
+  await changePlan('remove','2027-01-18');
+  await changePlan('once','');
+  await changePlan('pause','');
+  await check('Wochenplan wieder aktiv',systemAlarm,'2027-01-13 05:04');
+  await page("alarmNative.startSound('sounds/missing.wav',0.4,0,false,false)");
+  await check('Fehlende Aufnahme startet Ersatzton',sounding,true);
+  await page("alarmNative.stopSound()");
+  await check('Ersatzton endet',sounding,false);
+
   title('Überspringen, wieder stellen, danach Einstellung ändern');
   sh(`am broadcast -a ${PKG}.OFF -n ${PKG}/.AlarmReceiver`);
   await check('Mittwoch übersprungen', systemAlarm, (v) => v !== '' && v !== '2027-01-13 05:04');
@@ -290,6 +311,14 @@ try {
   await page(`${UI}.setScene(0)`);
   await check('Alpenmorgen wieder aktiv', () => ringPrefsXml().includes('sunrise/10.mp3'), true);
 
+  function sample(label) {
+    const memory=sh('dumpsys meminfo '+PKG).split('\n').filter(l=>l.includes('TOTAL PSS'));
+    const battery=sh('dumpsys battery').split('\n').filter(l=>/level:|temperature:/.test(l));
+    report.push(label+' (emulator) '+[...memory,...battery].join(' ').trim());
+  }
+  sample('Vor Sonnenaufgang');
+  await page("(() => {const ui="+UI+"; ui.settings(); const field=ui.document.getElementById('maxSnooze'); field.value='1'; field.onchange(); ui.saveProfile(); ui.flush();})()");
+  await check('Eine Schlummerpause erlaubt',()=>page('alarmNative.canSnooze()'),true);
   title('Nacht bei gesperrtem Handy, Sonnenaufgang 04:44');
   await lock();
   await check('Bildschirm ist aus', awake, false);
@@ -308,6 +337,7 @@ try {
   await check('Weckbildschirm ist da', phase, 'ring');
   await check('Bildschirm ist wieder an', awake, true);
 
+  sample('Weckzeit');
   title('Schlummern bei gesperrtem Handy');
   const minutes = await page('Number(window.Sunrise.extras().snooze)');
   const before = deviceNow();
@@ -319,11 +349,13 @@ try {
   sh(`date @${Math.round(again / 1000) - 15}`);
   await check('Klingelt nach dem Schlummern wieder', () => sounding() && foreground(), true, 60);
 
+  await check('Nach einer Pause ist die Grenze erreicht',()=>page('alarmNative.canSnooze()'),false);
   title('Aufstehen: Der nächste Tag ist gestellt');
   await page("document.getElementById('awakeBtn').click()");
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
 
+  await check('Am Folgetag ist Schlummern wieder möglich',()=>page('alarmNative.canSnooze()'),true);
   title('Regen am Fenster bei gesperrtem Display');
   await page(`${UI}.setScene(6)`);
   await check('Regen gewählt', () => ringPrefsXml().includes('sunrise/15.mp3'), true);

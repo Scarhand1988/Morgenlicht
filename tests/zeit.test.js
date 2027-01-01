@@ -213,3 +213,24 @@ test('Schlummern dimmt das Bild weich auf 15 Prozent und bleibt dort', () => {
   // Nach einem Neustart der Seite ist der Beginn unbekannt: gleich gedimmt
   assert.equal(Z.snoozeLight(NaN), 0.15);
 });
+
+test('Einmaliger Samstag ersetzt eine Zeit und ergänzt auch einen freien Tag', () => {
+  const rules={onceDate:'2026-11-14',onceTime:'08:15'};
+  for(const days of [[1,2,3,4,5],[1,6]]) {
+    const plan={days,wake:'06:00',lead:15,rules};
+    const p=Z.plan(plan,FRIDAY_22);
+    assert.equal(p.end,local(2026,11,14,8,15));
+    assert.equal(Z.plan(plan,p.end).end,local(2026,11,16,6));
+  }
+});
+test('Urlaub einschließlich Endtag, Feiertag und Überspringen lassen Wochenplan intakt',()=>{
+  const plan={days:[1],wake:'06:30',lead:30,rules:{pause:'2027-01-04',holidays:['2027-01-11'],skip:'2027-01-18'}};
+  assert.equal(Z.plan(plan,FRIDAY_22).end,local(2027,1,25,6,30));
+  assert.equal(Z.plan(plan,local(2027,1,26)).end,local(2027,2,1,6,30));
+});
+test('Ausnahmen verwenden lokale Tage auch bei Zeitumstellung',()=>{
+  const plan={days:[0],wake:'02:30',lead:20,rules:{skip:'2027-03-21'}};
+  assert.equal(Z.plan(plan,local(2027,3,20)).end,local(2027,3,28,3,30));
+  plan.rules={pause:'2027-10-30'};
+  assert.equal(Z.plan(plan,local(2027,10,1)).end,Date.parse('2027-10-31T02:30:00+02:00'));
+});

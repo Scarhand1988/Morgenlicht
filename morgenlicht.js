@@ -88,7 +88,7 @@ function applyRoutine(data, sync=true){
   days=plan.days; dayTimes=plan.times; wake=plan.wake;
   duration=opt.duration;lightOn=opt.light;clockOn=opt.night;
   brightnessOn=true;brightnessValue=opt.brightness;
-  volumeValue=opt.volume;dawnSound=opt.early;
+  volumeValue=opt.volume;dawnSound=opt.early && !(opt.preBuzz && vibrate && canVibrate && alarmNative);
   sleep='0';
   applyClock();save(sync);
 }
@@ -103,7 +103,7 @@ window.Sunrise={
     const plan=nativePlan(),warningRows=alarmNative && plan.end>Date.now()?systemWarnings():[];
     const warning=warningRows.find(w=>w[0]==='warn');
     const confirmed=!!warningRows?.some(row=>row[3]==='confirmed');
-    return {confirmed,end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
+    return {confirmed,earlier:warningRows.some(row=>row[3]==="earlier"),end:armedEnd(),start:plan.start||0,warning:warning?warning[1]:'',native:!!alarmNative,en:LANG.lang==='en',
       resume:!alarmNative&&resumeAvailable&&!currentRun,
       message:plan.failed?t('Der Wecker konnte nicht beim System angemeldet werden.'):message,
       saved:localStorageSafe()?{days,times:dayTimes,wake:wake,
@@ -152,7 +152,7 @@ window.Sunrise={
   install(){installEvent?.prompt()},
   change(key,value){
     if(key==='snooze') snooze=value;
-    else if(key==='vibrate') vibrate=value;
+    else if(key==='vibrate') { vibrate=value; if(routine) dawnSound=routine.s.early && !(routine.s.preBuzz && vibrate && canVibrate && alarmNative); }
     else if(key==='agendaOn'){
       agendaOn=value;
       if(value) calendar?.requestPermission();
@@ -214,9 +214,9 @@ function save(sync=true) {
 }
 const brightness = () => brightnessOn ? Number(brightnessValue) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
-const volume = () => routine && currentRun ? routine.s.volume/100 : Number(volumeValue)/100;
+const volume = () => routine && currentRun ? profilePlan.volumeAt(routine.s,currentRun.end) : Number(volumeValue)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
-const settingsNow = () => ({wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
+const settingsNow = () => ({rules:routine ? profilePlan.rules(routine.s) : {},wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
 const sleepOnlyMinutes = () => Number(sleep) || SLEEP_ONLY_DEFAULT;
 
 /** Uhrzeit in der Nachtansicht ein- oder ausblenden */
@@ -339,12 +339,15 @@ function nativeRingSetup(end) {
   if (!alarmNative || typeof alarmNative.setRing !== 'function' || !Number.isFinite(end)) return;
   let next = {start:0, end:0};
   if (days.length) { try { next = Z.plan(settingsNow(), end + 60000); } catch {} }
-  alarmNative.setRing(nativeAsset(end), routine?routine.s.volume/100:volume(), Number(snooze) || 9, !!(vibrate && canVibrate), next.start || 0, next.end || 0);
+  const opt = routine?.s || {};
+  alarmNative.setOptions?.(JSON.stringify({max:opt.maxSnooze,keys:opt.keys,safety:opt.safety,preBuzz:opt.preBuzz,
+    weekday:opt.volume, weekend:opt.splitVolume ? opt.weekendVolume : opt.volume}));
+  alarmNative.setRing(nativeAsset(end), routine?profilePlan.volumeAt(routine.s,end):volume(), Number(snooze) || 9, !!(vibrate && canVibrate), next.start || 0, next.end || 0);
   // Wochenplan für die App: Sie stellt den nächsten Tag dann auch selbst, falls die Seite nicht geöffnet wird
   if (typeof alarmNative.setWeekly === 'function') {
     const w = settingsNow();
     const cycle = routine && days.length && nativeAsset(end) !== 'custom' ? profilePlan.soundCycle(routine) : [];
-    alarmNative.setWeekly(days.length ? JSON.stringify({wake:w.wake, days:w.days, times:w.times, lead:w.lead, cycle}) : '');
+    alarmNative.setWeekly(days.length ? JSON.stringify({wake:w.wake, days:w.days, times:w.times, lead:w.lead, rules:w.rules, cycle}) : '');
   }
 }
 function nativeSchedule(start, end) {
@@ -492,7 +495,7 @@ function enterPhase(run, phase, now) {
   }
   if (phase === 'ring' && !run.ringing) startRing(run, now);
   setText('phase', phaseLabel(phase, run));
-  if (phase === 'ring') $('snoozeBtn').focus();
+  if (phase === 'ring') $(canSnooze(run) ? 'snoozeBtn' : 'awakeBtn').focus();
 }
 function startDawnWhenDue(run, now) {
   if (volume() <= 0 || !run.dawnSound || run.dawnStarted || run.preview) return;
@@ -546,9 +549,15 @@ function startRing(run, now) {
   }
   if (run.vibrate) startVibration();
 }
+function canSnooze(run) {
+  if (run.preview) return true;
+  if (alarmNative?.canSnooze) return alarmNative.canSnooze();
+  const limit=routine?.s.maxSnooze ?? -1;
+  return limit<0 || run.ringCount<limit;
+}
 function snoozeAlarm() {
   const run = currentRun;
-  if (!run || !run.ringing) return;
+  if (!run || !run.ringing || !canSnooze(run)) return;
   const until = Date.now() + run.snoozeMs;
   if (!run.preview && alarmNative) {
     try {
@@ -608,7 +617,7 @@ function updateTexts(run, phase, now) {
     setText('greeting', Z.greeting(now));
     setText('ringTime', time);
     setText('ringDate', fmtDate.format(now));
-    $('snoozeBtn').hidden = phase === 'snooze';
+    $('snoozeBtn').hidden = phase === 'snooze' || !canSnooze(run);
     $('snoozeInfo').hidden = phase !== 'snooze';
     if (phase === 'snooze') setText('snoozeInfo', run.preview ? t('Klingelt gleich wieder') : t('Klingelt wieder um ') + fmtTime.format(run.snoozeUntil));
     setText('snoozeBtn', run.preview ? t('Schlummern · 5 Sek.') : t('Schlummern · ') + run.snoozeMs / 60000 + t(' Min.'));
@@ -636,7 +645,7 @@ function render() {
   updateTexts(run, phase, now);
   if (run.preview && now >= (run.ringSince || Infinity) + 20000) { finish('preview'); return; }
   if (phase === 'ring' && run.ringing && !run.preview && now - run.ringSince >= AUTO_SNOOZE_MS) {
-    if (run.autoSnoozes >= AUTO_SNOOZE_MAX) { finish('timeout'); return; }
+    if (!canSnooze(run) || run.autoSnoozes >= AUTO_SNOOZE_MAX) { finish('timeout'); return; }
     run.autoSnoozes++;
     snoozeAlarm();
     return;
@@ -872,21 +881,21 @@ function finish(reason) {
   const now = Date.now();
   if (run.preview) message = t('Test beendet.');
   else if (run.sleepOnly) message = reason === 'sleepdone' ? t('Einschlaflicht beendet. Gute Nacht!') : t('Einschlaflicht ausgeschaltet.');
-  else if (reason === 'timeout') message = t('Der Wecker hat ') + (AUTO_SNOOZE_MAX + 1) + t('-mal ohne Reaktion geklingelt und wurde beendet.');
+  else if (reason === 'timeout') message = t('Der Wecker hat ') + (run.autoSnoozes + 1) + t('-mal ohne Reaktion geklingelt und wurde beendet.');
   else if (reason === 'external') message = '';
   else if (reason === 'off') message = alarmNative && days.length ? t('Für heute ausgeschaltet. Der nächste Termin ist gestellt.') : t('Wecker ausgeschaltet.');
   else if (reason === 'awake') {
     let text = Z.greeting(now) + t('! Wecker beendet.');
     if (days.length) {
-      const next = Z.nextWake(wake, days, now, dayTimes);
+      const next = Z.nextWake(wake, days, now, dayTimes, settingsNow().rules);
       text += t(' Nächster Termin: ') + Z.dayWord(next, now, false) + t(' um ') + fmtTime.format(next) + (alarmNative ? '.' : t(' – stell den Wecker abends wieder.'));
     }
     message = text;
     showAgenda();
   }
   run.trigger?.focus();
-  if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger){
-    ui()?.fade(activeMix(run.end).mix,routine.s.linger,routine.s.volume);
+  if(reason==='awake' && routine && !run.preview && !run.sleepOnly && routine.s.linger && profilePlan.volumeAt(routine.s,run.end)>0){
+    ui()?.fade(activeMix(run.end).mix,routine.s.linger,profilePlan.volumeAt(routine.s,run.end)*100);
   }
   refreshHome();
 }
@@ -987,7 +996,8 @@ function systemWarnings() {
     if (s.silent) rows.push(['warn',label('Ohne Weckton – Klangmixer prüfen','Silent alarm – check sound mixer')]);
     else if (s.assetOK===false) rows.push(['warn',label('Tondatei fehlt – anderen Ton wählen','Audio missing – select another sound')]);
     if (s.appVolume>0 && s.appVolume<20) rows.push(['warn',label('Leiser Weckton – Lautstärke in der App erhöhen','Low alarm – raise in-app volume')]);
-    rows.push([s.confirmed?'ok':'',s.confirmed?label('Nächster Alarm von Android bestätigt','Next alarm confirmed by Android'):label('Termin gespeichert, Systembestätigung offen','Saved, system confirmation pending'),null,s.confirmed?'confirmed':'']);
+    if(s.earlier) rows.push(['',label('Android zeigt zuerst einen früheren Alarm. Sunrise ist separat gespeichert.','Android shows an earlier alarm first. Sunrise is saved separately.'),null,'earlier']);
+    else rows.push([s.confirmed?'ok':'',s.confirmed?label('Nächster Alarm von Android bestätigt','Next alarm confirmed by Android'):label('Termin gespeichert, Systembestätigung offen','Saved, system confirmation pending'),null,s.confirmed?'confirmed':'']);
     if(s.assetOK && !s.silent) rows.push(['ok',label('Tondatei verfügbar','Audio available')]);
   }
   if (s.exactAlarm === false) rows.push(['warn', t('Exakte Alarme sind nicht erlaubt – der Sonnenaufgang startet evtl. zu spät.'), 'exact']);

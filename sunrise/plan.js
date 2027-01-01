@@ -32,6 +32,16 @@
       null,
       ...[10, 11, 12, 13, 14, 15, 18, 19, 20].map((n) => 'sunrise/' + n + '.mp3'),
     ]);
+  function localDate(d) {
+    return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
+  }
+  function rules(s) {
+    return {skip:s.skip, pause:s.pause, onceDate:s.onceDate, onceTime:s.onceTime, holidays:s.holidays || []};
+  }
+  function volumeAt(s,end) {
+    const weekend = [0,6].includes(new Date(end).getDay());
+    return (weekend && s.splitVolume ? s.weekendVolume : s.volume) / 100;
+  }
   function schedule(data) {
     const days = [],
       times = {};
@@ -45,7 +55,7 @@
       }
     }
     return {
-      days,
+      rules:rules(data.s), days,
       times,
       wake: data.times[0],
       lead: data.s.light ? data.s.duration : 0,
@@ -84,14 +94,14 @@
     const mix = raw
       .slice(0, 3)
       .filter(
-        ([i, k]) => paths[i] && Number.isInteger(i) && k > 0 && s.volume > 0,
+        ([i, k]) => paths[i] && Number.isInteger(i) && k > 0 && (s.volume > 0 || (s.splitVolume && s.weekendVolume > 0)),
       );
     const total = Math.max(
       100,
       mix.reduce((sum, p) => sum + Number(p[1]), 0),
     );
     const tracks = mix.map(([i, k]) => [paths[i], k / total]);
-    const backup = tracks.length && s.volume > 0 ? s.backup : 0;
+    const backup = tracks.length ? s.backup : 0;
     const stagedNature = staged(scene, s) && tracks.length > 0;
     const layers = s.layers && !s.manual && !s.shuffle && !s.custom && tracks.length===2 ? true : undefined;
     const ringTracks = stagedNature && !layers ? [[tracks[0][0], 1]] : tracks;
@@ -114,7 +124,7 @@
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
+  const api = { rules, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

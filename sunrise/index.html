@@ -857,6 +857,7 @@
           : gap === 1
             ? t('Morgen', 'Tomorrow')
             : week()[(end.getDay() + 6) % 7]) +
+        (gap>6 ? ' '+end.toLocaleDateString(s.en?'en-GB':'de-DE') : '') +
         ' · in ' +
         Math.floor(mins / 60) +
         ' h ' +
@@ -865,6 +866,10 @@
       );
     }
     function next() {
+      if (s.pause || s.skip || s.onceDate || s.holidays.length) {
+        const d = new Date(parent.MorgenlichtZeit.plan(audioPlan.schedule(draft()), Date.now()).end);
+        return {d,i:(d.getDay()+6)%7,n:Math.round((new Date(d).setHours(12,0,0,0)-new Date().setHours(12,0,0,0))/864e5)};
+      }
       for (let n = 0; n < 8; n++) {
         let d = new Date();
         d.setDate(d.getDate() + n);
@@ -899,7 +904,7 @@
         : state.message;
       const notice = $('notice');
       if (state.native && state.end && !state.warning)
-        notice.textContent += state.confirmed ? t(' · ✓ Systemalarm',' · ✓ System alarm') : t(' · System prüfen',' · Check system');
+        notice.textContent += state.earlier ? t(" · Früherer Systemalarm"," · Earlier system alarm") : state.confirmed ? t(' · ✓ Systemalarm',' · ✓ System alarm') : t(' · System prüfen',' · Check system');
       notice.onclick = state.native ? () => host.diagnostics() : null;
       if(state.native){
         notice.setAttribute('role','button');
@@ -944,7 +949,7 @@
       );
       const real = state.native && state.end ? new Date(state.end) : null;
       $('time').classList.toggle('off', state.native && !state.end);
-      put('time', (real ? fmt(real) : times[i]) + ic('edit'));
+      put('time', fmt(real || d) + ic('edit'));
       put(
         'until',
         state.native && !state.end
@@ -1012,7 +1017,7 @@
           '<small>' +
           mixName() +
           ' · ' +
-          s.volume +
+          Math.round(100*audioPlan.volumeAt(s,real || d)) +
           ' %</small>',
       );
       put(
@@ -1123,7 +1128,7 @@
         library = d.library;
       }
     } catch {}
-    const defaults = {clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false};
+    const defaults = {skip:'',pause:'',onceDate:'',onceTime:'',holidays:[],splitVolume:false,weekendVolume:35,maxSnooze:-1,keys:false,safety:false,preBuzz:false,clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false};
     function restore() {
       let p = profiles[active];
       Object.assign(s, defaults, p.s);
@@ -1933,8 +1938,8 @@ let motion = 0,
         // Offene Terrasse: Dunst über den Wolken und Dampf am Tassenrand.
         glow(480+80*Math.sin(time*.16),961,470,'#ffd7af',light*.16,.18);
         for (let j=0;j<24;j++) {
-          const v = (time*.21+j/24)%1;
-          const x = 328+v*(14*Math.sin(7*v-time*1.1)+6*Math.sin(12*v+time));
+          const v = (time*.21+.08*Math.sin(time*.7)+j/24)%1;
+          const x = 328+v*(12*Math.sin(time*.33)+14*Math.sin(7*v-time*1.1)+6*Math.sin(12*v+time));
           glow(x,1304-143*v,6+19*v,'#fff5ec',
             (.04+.15*light)*Math.sin(Math.PI*v),1.55);
         }
@@ -2359,12 +2364,50 @@ let motion = 0,
           '</button>',
       );
     }
+    function tomorrow() {
+      const d = new Date();
+      d.setDate(d.getDate()+1);
+      return audioPlan.localDate(d);
+    }
+    function exception(key,value) {
+      const date = tomorrow();
+      if (key==='skip' || key==='once') {
+        s.skip = key==='skip' && value ? date : '';
+        s.onceDate = key==='once' && value ? date : '';
+        s.onceTime = key==='once' ? value : '';
+      } else if (key==='pause') s.pause=value;
+      else if (key==='add' && value) s.holidays=[...new Set([...s.holidays,value])].sort();
+      else if (key==='remove') s.holidays=s.holidays.filter(d=>d!==value);
+      render();
+      planning();
+    }
+    function planning() {
+      const today=audioPlan.localDate(new Date()), date=tomorrow();
+      const safe=v=>/^\d{4}-\d{2}-\d{2}$/.test(v) ? v : '';
+      sheet(t('Weckplan','Alarm plan'),
+        '<p>'+t('Nur für dieses Profil. Danach gilt wieder der Wochenplan. Eine Pause hat Vorrang.','This profile only. The weekly schedule resumes automatically. A pause takes priority.')+'</p>'+
+        '<label class="row">'+t('Morgen überspringen','Skip tomorrow')+'<input type="checkbox" '+(s.skip===date?'checked':'')+' onchange="exception(\'skip\',this.checked)"></label>'+
+        '<label class="row">'+t('Nur morgen um','Tomorrow only at')+'<input type="time" value="'+(s.onceDate===date && /^\d\d:\d\d$/.test(s.onceTime)?s.onceTime:'')+'" onchange="exception(\'once\',this.value)"></label>'+
+        '<label class="row">'+t('Pause bis einschließlich','Pause through')+'<input type="date" min="'+today+'" max="9998-12-31" value="'+(s.pause>=today?safe(s.pause):'')+'" onchange="exception(\'pause\',this.value)"></label>'+
+        '<button class="choice" onclick="exception(\'pause\',\'\')">'+t('Pause beenden','End pause')+'</button>'+
+        '<label class="row">'+t('Feiertag auslassen','Skip holiday')+'<input type="date" min="'+today+'" onchange="exception(\'add\',this.value)"></label>'+
+        s.holidays.filter(d=>safe(d) && d>=today).map(d=>'<button class="choice" onclick="exception(\'remove\',\''+d+'\')">'+d+' ×</button>').join('')+
+        '<p>'+t('Verbleibende Zeit bis zum Wecken','Time left until alarm')+' · '+until(next().d)+'</p>'+
+        '<p>'+t('Nächster Termin im Plan' ,'Next scheduled time')+' · '+next().d.toLocaleString(s.en?'en-GB':'de-DE')+'</p>');
+    }
     function extraControls() {
       const x = host.extras();
       const check = (key, label) =>
         `<label class="row">${label}<input type="checkbox" ${x[key] ? 'checked' : ''}
           onchange="host.change('${key}',this.checked)"></label>`;
-      return `<label class="row">${t('Schlummerdauer','Snooze')}
+      return toggle(t('Eigene Wochenendlautstärke','Weekend volume override'),'splitVolume') +
+        range(t('Sa / So','Sat / Sun'),'weekendVolume',0,100,' %') +
+        (x.canVibrate && init.native ? toggle(t('Bei Vibration zuerst 3 s vibrieren, dann Ton (ohne Frühton)','Vibrate first for 3 s, then sound (no dawn audio)'),'preBuzz') : '') +
+        (init.native ? toggle(t('Lautstärketasten zum Schlummern','Volume keys to snooze'),'keys')+
+          toggle(t('Android-Weckton nach 5 min bei hörbarem Alarm','Android alarm after 5 min for audible alarms'),'safety') : '') +
+        '<label class="row">'+t('Max. Schlummerpausen','Snooze limit')+'<select id="maxSnooze" onchange="s.maxSnooze=+this.value;render()">'+
+        [-1,0,1,2,3,5].map(m=>'<option value="'+m+'" '+(m===s.maxSnooze?'selected':'')+'>'+(m<0?'∞':m)+'</option>').join('')+'</select></label>'+
+        `<label class="row">${t('Schlummerdauer','Snooze')}
         <select onchange="host.change('snooze',this.value)">
         ${[5,9,10,15].map(m => `<option value="${m}" ${+x.snooze === m ? 'selected' : ''}>${m} min</option>`).join('')}
         </select></label>` +
@@ -2388,7 +2431,7 @@ let motion = 0,
             ' · Nur das gewählte Profil ist aktiv. Änderungen werden lokal gespeichert.',
             ' · Only the selected profile is active. Changes are saved locally.',
           ) +
-          '</p><button class="choice" onclick="randomDay=true;s.shuffle=true;render();scenePanel()">' +
+          '</p><button class="choice" onclick="planning()">'+t('Weckplan · Morgen, Urlaub & Feiertage','Alarm plan · Tomorrow & holidays')+'</button><button class="choice" onclick="randomDay=true;s.shuffle=true;render();scenePanel()">' +
           t(
             'Heute Morgen in … · Ort & Ton auslosen',
             'This morning in … · Shuffle both',
@@ -2857,6 +2900,6 @@ let motion = 0,
     });
     render();
     window.onresize = render;
-    setInterval(render, 30000);
+    setInterval(() => { if (!document.hidden && host.idle()) render(); }, 30000);
   </script>
 </html>
