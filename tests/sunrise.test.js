@@ -496,6 +496,18 @@ test('Natürlicher Morgen: lokale Vogelspur, keine höhere Mischlautstärke, And
   p.selected=5;assert.deepEqual(resolve(p,0).tracks,[]);
   p.s.manual=true;p.s.mix=[[1,80]];assert.deepEqual(resolve(p,0).tracks,[['sounds/regen.wav',.8]]);
 });
+test('Zen-Garten und Savanne bekommen nie europäische Vogelstimmen dazu',()=>{
+  for(const key of ['layers','naturalMorning']) for(const selected of [7,9]) for(let day=0;day<7;day++){
+    const p={...profile(),selected};p.s[key]=true;
+    const tracks=resolve(p,+new Date(1970,0,1+day,12)).tracks.map(([file])=>file);
+    assert.equal(tracks.length,2);
+    assert.ok(!tracks.some(file=>['sounds/wald.wav','sounds/nachtigall.wav'].includes(file)),`${key} ${selected}: ${tracks}`);
+  }
+});
+test('Jede genannte Tonquelle in der App steht auch in QUELLEN.md und umgekehrt',()=>{
+  const files=text=>[...new Set([...text.matchAll(/commons\.wikimedia\.org\/wiki\/File:([^")\]]+?\.(?:ogg|wav))/g)].map(m=>decodeURIComponent(m[1])))].sort();
+  assert.deepEqual(files(fs.readFileSync('sunrise/index.html','utf8')),files(fs.readFileSync('sounds/QUELLEN.md','utf8')));
+});
 test('Früherer fremder Wecker ist keine Bestätigung der eigenen Systemanmeldung',()=>{
   const src=fs.readFileSync('morgenlicht.js','utf8');
   const sandbox={LANG:{lang:'de'},t:x=>x,armedEnd:()=>1,alarmNative:{status:()=>JSON.stringify({earlier:true,ownPending:false})}};

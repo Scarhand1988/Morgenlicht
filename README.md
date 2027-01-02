@@ -84,9 +84,8 @@ Der sanfte Ausklang nach „Aufstehen“ läuft in der geöffneten Oberfläche �
 
 ### Medien
 - Die fünf Alpen-, Strand-, Wald-, Toskana- und Wolkenbilder wurden für Sunrise Clock generiert.
-- Die Dateien sunrise/10.mp3 bis 14.mp3 sind 29-sekündige Schleifen ohne Musik mit
-  synthetischer Naturkulisse oder Waldaufnahme. Vogellaute und Wald stammen aus
-  sounds/wald.wav (Birds forest, siehe sounds/QUELLEN.md). Wind und Zusatzsignal sind synthetisch.
+- Die Szenenklänge unter sunrise/ sind 66-sekündige Schleifen ohne Musik aus Naturaufnahmen und
+  erzeugtem Wind. Woraus jede Datei besteht, steht in sounds/QUELLEN.md.
 - Der Release-Workflow bleibt manuell. Er kopiert den Ordner sunrise in die signierte APK.
 
 ### Prüfung nach einem Update
