@@ -56,6 +56,12 @@
     return {skip:s.skip, pause:s.pause, onceDate:s.onceDate, onceTime:s.onceTime, holidays:s.holidays || [],
       ...(a ? {auto:{date:a.date, time:a.time, base:a.base, calendar:!!a.calendar}} : {})};
   }
+  /** Name der eigenen Tondatei für die Anzeige: ohne Endung, gekürzt und als reiner Text, weil er in HTML eingesetzt wird. */
+  function toneName(file) {
+    const name = [...String(file || '').replace(/\.[a-z0-9]{1,5}$/i, '').replace(/\s+/g, ' ').trim()];
+    return (name.length > 40 ? name.slice(0, 39).join('').trim() + '…' : name.join(''))
+      .replace(/[&<>"']/g, (c) => '&#' + c.charCodeAt(0) + ';');
+  }
   function volumeAt(s,end) {
     const weekend = [0,6].includes(new Date(end).getDay());
     return (weekend && s.splitVolume ? s.weekendVolume : s.volume) / 100;
@@ -156,7 +162,7 @@
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { morningVariation, rules, autoRule, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
+  const api = { morningVariation, rules, autoRule, localDate, toneName, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

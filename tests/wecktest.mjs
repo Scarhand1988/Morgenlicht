@@ -457,6 +457,7 @@ try {
   title('Beschädigter eigener Ton: nativer Ersatzton');
   await page(`alarmNative.saveCustom('defekt.wav','bm90LWF1ZGlv')`);
   await page(`(() => {const ui=${UI};ui.SunriseUI.customReady();ui.flush();ui.document.getElementById('panel').close();})()`);
+  await check('Startseite nennt den Namen der Datei',()=>page(`${UI}.document.getElementById('tone').textContent.includes('defekt ·')`),true);
   await check('Defekter eigener Ton im Weckplan',()=>ringPrefsXml().includes('>custom</string>'),true);
   await lock();
   await setClock('2027-01-27 05:03:45');

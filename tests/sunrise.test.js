@@ -504,3 +504,15 @@ test('Früherer fremder Wecker ist keine Bestätigung der eigenen Systemanmeldun
   sandbox.alarmNative.status=()=>JSON.stringify({earlier:true,ownPending:true});
   assert.ok(!sandbox.systemWarnings().some(row=>row[3]==='confirmed'));
 });
+test('own alarm tone is shown by its file name, as plain text', () => {
+  const { toneName } = require('../sunrise/plan.js');
+  assert.equal(toneName('Luca Weck Ton.m4a'), 'Luca Weck Ton');
+  assert.equal(toneName('2. Jan. um 17:01'), '2. Jan. um 17:01');
+  for (const none of ['', undefined, null, '.mp3']) assert.equal(toneName(none), '');
+  assert.equal(toneName('<img src=x onerror="a()">.wav'), '&#60;img src=x onerror=&#34;a()&#34;&#62;');
+  assert.equal([...toneName('🌅'.repeat(60) + '.mp3')].length, 40);
+  // Gezeigt wird der Name, den Android gespeichert hat; ohne Namen bleibt „Eigener Weckton“
+  const ui = fs.readFileSync('sunrise/index.html', 'utf8');
+  assert.match(ui, /audioPlan\.toneName\(host\.customName\?\.\(\)\)/);
+  assert.match(ui, /ownTone\(\) \|\| t\('Eigener Weckton'/);
+});
