@@ -24,6 +24,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         // Knopf in der Statusleiste: nur den nächsten Termin auslassen (ohne Wiederholung: Wecker aus)
         if (AlarmScheduler.ACTION_OFF.equals(intent.getAction())) {
             AlarmSound.stop();
+            HueLamps.cancelDawn(context);
             AlarmScheduler.skipNext(context);
             return;
         }
@@ -33,6 +34,8 @@ public class AlarmReceiver extends BroadcastReceiver {
             AlarmLog.add(context, "Beendet über die Benachrichtigung", "Dismissed from the notification");
             AlarmSound.stop();
             AlarmScheduler.followUp(context);
+            AwakeCheck.start(context);
+            HueLamps.dismissed(context);
             return;
         }
         if (AlarmService.ACTION_SNOOZE.equals(intent.getAction())) {
@@ -73,6 +76,7 @@ public class AlarmReceiver extends BroadcastReceiver {
             try {
                 AlarmService.start(context);
                 started = true;
+                HueLamps.ring(context);
             } catch (RuntimeException e) {
                 // Falls Android den Dienst nicht erlaubt: wie bisher über die App
                 AlarmLog.add(context, "Weck-Dienst abgelehnt: " + e, "Alarm service refused: " + e);
@@ -84,6 +88,7 @@ public class AlarmReceiver extends BroadcastReceiver {
         }
         // Vor dem ersten Entsperren gibt es die App noch nicht (Licht startet erst danach)
         if (!AlarmScheduler.unlocked(context)) return;
+        if ("light".equals(phase)) HueLamps.dawn(context, planned, this::goAsync);
 
         // Kurz wach bleiben, bis die App im Vordergrund ist
         PowerManager power = context.getSystemService(PowerManager.class);

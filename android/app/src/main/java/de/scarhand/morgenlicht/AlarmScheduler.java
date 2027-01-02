@@ -90,6 +90,7 @@ final class AlarmScheduler {
         } catch (RuntimeException error) {
             AlarmLog.add(context, "Hinweis fehlt", "Notification unavailable");
         }
+        AlarmWidget.update(context);
         return true;
     }
 
@@ -249,6 +250,25 @@ final class AlarmScheduler {
         if (manager == null) return;
         manager.cancel(STATUS_ID);
         manager.cancel(AlarmService.NOTIFICATION_ID);
+        manager.cancel(AwakeCheck.NOTICE_ID);
+    }
+
+    static Notification.Action offAction(Context context) {
+        boolean german = "de".equals(Locale.getDefault().getLanguage());
+        PendingIntent off = PendingIntent.getBroadcast(context, CODE_OFF,
+                new Intent(context, AlarmReceiver.class).setAction(ACTION_OFF),
+                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        return new Notification.Action.Builder(null, hasWeekly(context) ? (german ? "Nächsten überspringen" : "Skip next")
+                : (german ? "Ausschalten" : "Turn off"), off).build();
+    }
+
+    /** „Wecker gestellt“ nach einem anderen Hinweis wieder zeigen. */
+    static synchronized void refreshStatus(Context context) {
+        SharedPreferences p = prefs(context);
+        long end = p.getLong("end", 0);
+        if (end <= System.currentTimeMillis() || AlarmService.running() || alarmNoticeActive(context)) return;
+        clearNotices(context);
+        showStatus(context, p.getLong("start", 0), end);
     }
 
     private static boolean alarmNoticeActive(Context context) {
@@ -266,6 +286,11 @@ final class AlarmScheduler {
      * ohne Wiederholung meldet er den Wecker ab.
      */
     static void showStatus(Context context, long start, long end) {
+        // Eine offene Frage „Bist du wirklich wach?“ geht vor und bleibt der einzige Hinweis
+        if (start > 0 && AwakeCheck.asking(context)) {
+            AwakeCheck.show(context);
+            return;
+        }
         NotificationManager manager = context.getSystemService(NotificationManager.class);
         if (manager == null) return;
         boolean german = "de".equals(Locale.getDefault().getLanguage());
@@ -294,10 +319,6 @@ final class AlarmScheduler {
 
         PendingIntent open = PendingIntent.getActivity(context, CODE_SHOW,
                 new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        PendingIntent off = PendingIntent.getBroadcast(context, CODE_OFF,
-                new Intent(context, AlarmReceiver.class).setAction(ACTION_OFF),
-                PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-
         Notification notification = new Notification.Builder(context, STATUS_CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_lock_idle_alarm)
                 .setContentTitle(german ? "Wecker gestellt" : "Alarm set")
@@ -308,8 +329,7 @@ final class AlarmScheduler {
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(null, hasWeekly(context) ? (german ? "Nächsten überspringen" : "Skip next")
-                        : (german ? "Ausschalten" : "Turn off"), off).build())
+                .addAction(offAction(context))
                 .build();
         try {
             manager.notify(STATUS_ID, notification);
@@ -331,6 +351,7 @@ final class AlarmScheduler {
     }
 
     static synchronized void cancel(Context context) {
+        AwakeCheck.clear(context);
         WakeHistory.dismissed(context);
         AlarmLog.add(context, "Ausgeschaltet, kein Wecker mehr gestellt", "Turned off, no alarm set");
         cancelAlarms(context);
@@ -405,6 +426,7 @@ final class AlarmScheduler {
     static synchronized void skipNext(Context context) {
         long skipped = plannedEnd(context);
         if (skipped <= 0) return;
+        AwakeCheck.clear(context);
         long[] next = nextFromWeekly(context, Math.max(skipped, System.currentTimeMillis()));
         if (next == null) {
             cancel(context);
@@ -470,7 +492,7 @@ final class AlarmScheduler {
         SharedPreferences p = prefs(context);
         long now = System.currentTimeMillis(), end = p.getLong("end", 0);
         long start = p.getLong("start", 0);
-        return AlarmService.running() || (end > 0 && now <= end + LATE_RING_MS
+        return AlarmService.running() || AwakeCheck.ringAt(context) > now || (end > 0 && now <= end + LATE_RING_MS
                 && now >= (start > 0 ? Math.min(start, end) : end) - UPDATE_MARGIN_MS);
     }
 
@@ -488,6 +510,7 @@ final class AlarmScheduler {
     private static void clear(Context context) {
         prefs(context).edit().clear().apply();
         clearNotices(context);
+        AlarmWidget.update(context);
     }
 
     private static PendingIntent pending(Context context, int code, String phase) {

@@ -7,8 +7,9 @@
  *
  * Maßstab ist immer, was Android meldet (dumpsys), nicht was die App anzeigt.
  */
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { mkdirSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 
 const APK = process.argv[2] || 'android/app/build/outputs/apk/debug/app-debug.apk';
 const PKG = 'de.scarhand.morgenlicht';
@@ -604,6 +605,170 @@ try {
   await check('Gesundheitscheck zeigt alle Punkte', () => page(`${UI}.document.querySelectorAll('#healthList .health').length`), 9);
   evidence('gesundheit');
   await closePanel();
+  removeEvents();
+
+  /* ---------- Alltag-Extras (synthetische Termine, nachgebaute Hue Bridge) ---------- */
+  title('Alltag-Extras: ab Werk aus, Abend-Check schlägt nur vor');
+  const extras = () => page('MorgenlichtExtras.config()').then(JSON.parse);
+  const protocol = () => sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`);
+  /** Sichtbare Hinweise der App als "kanal:nummer". Regel 9: nie mehr als einer gleichzeitig. */
+  const notices = () => [...sh('dumpsys notification --noredact').split('mArchive')[0]
+    .matchAll(new RegExp(`NotificationRecord\\([^\\n]*pkg=${PKG.replaceAll('.', '\\.')} [^\\n]*? id=(\\d+)[^\\n]*?channel=(\\w+)`, 'g'))]
+    .map((m) => m[2] + ':' + m[1]).join(' ');
+  /** Einstellung direkt in der Datei der App ändern (nur im Debug-Bau möglich) */
+  const FILE = 'no_backup/sunrise-extras.json';
+  const patch = (change) => {
+    const data = { ...JSON.parse(sh(`run-as ${PKG} cat ${FILE}`)), ...change };
+    sh(`echo ${Buffer.from(JSON.stringify(data)).toString('base64')} | run-as ${PKG} sh -c 'base64 -d > ${FILE}'`);
+  };
+  const clockAt = (ms) => sh(`date @${Math.round(ms / 1000)}`);
+  const set = (id, value) => page(`(() => { const e = ${UI}.document.getElementById('${id}');
+    if (e.type === 'checkbox') e.checked = ${JSON.stringify(value)}; else e.value = ${JSON.stringify(value)}; e.onchange({ target: e }); })()`);
+  const text = (id) => page(`${UI}.document.getElementById('${id}').textContent`);
+  await check('Alle Extras sind aus', async () => {
+    const x = await extras();
+    return [x.awake, x.evening, x.first, x.morning, x.frost, !!x.hue, x.sleepPermission].join();
+  }, '0,,false,false,0,false,false');
+  await page(`${UI}.extrasPanel()`);
+  await check('Öffnen ändert keinen Wecker', systemAlarm, '2027-02-03 05:04');
+  await set('xFirst', true);
+  await set('xMorning', true);
+  await set('xAwake', '3');
+  await set('xEvening', true);
+  await check('Schalter gespeichert', async () => { const x = await extras(); return [x.awake, x.evening, x.first, x.morning].join(); }, '3,21:00,true,true');
+  await page(`MorgenlichtExtras.save(${JSON.stringify(JSON.stringify({ calendars: [calendarId] }))})`);
+  evidence('extras');
+  await closePanel();
+  const timed = (name, from, until) => sh(`content insert --uri ${calendarUri}/events --bind calendar_id:i:${calendarId} --bind title:s:'${name}' ` +
+    `--bind dtstart:l:${Date.parse(from + ':00+01:00')} --bind dtend:l:${Date.parse(until + ':00+01:00')} --bind eventTimezone:s:Europe/Berlin`);
+  timed('Zahnarzt', '2027-02-03T06:00', '2027-02-03T07:00');
+  sh('input keyevent KEYCODE_HOME');
+  await setClock('2027-02-02 20:59:45');
+  await check('Abend-Check ist da, als einziger Hinweis', notices, 'abend:8', 60);
+  await check('Hinweis nennt Termin und Vorschlag', () => { const n = sh('dumpsys notification --noredact'); return n.includes('Zahnarzt') && n.includes('04:30'); }, true);
+  await check('Der Vorschlag allein stellt nichts um', systemAlarm, '2027-02-03 05:04');
+  sh(`am start -W -n ${PKG}/.MainActivity --ez open_extras true`);
+  await check('Antippen zeigt den Vorschlag', () => text('xApply'), (v) => /04:30/.test(v), 60);
+  await click('#xApply');
+  await check('Bestätigt: einmalig 04:30', systemAlarm, '2027-02-03 04:30');
+
+  title('Lampen nicht erreichbar: Der Wecker klingelt trotzdem');
+  patch({ hue: { ip: '192.168.178.30', key: 'x', pin: 'y', group: '11111111-2222-4333-8444-555555555555', room: 'Test', on: true, level: 80 } });
+  await lock();
+  await setClock('2027-02-03 04:29:45');
+  await check('Klingelt pünktlich', () => sounding() && foreground(), true, 60);
+  await check('Weckbildschirm nennt den nächsten Termin', () => page("document.getElementById('nextEvent').textContent"), (v) => /Zahnarzt/.test(v) && /0?6:00/.test(v));
+  evidence('termin');
+  await check('Ausfall steht im Weckprotokoll', () => /Lampen nicht erreichbar|Lamps not reachable/.test(protocol()), true, 40);
+  patch({ hue: undefined });
+
+  title('Bist du wirklich wach? Ohne Antwort klingelt es noch einmal');
+  const awakeState = () => page('MorgenlichtExtras.awakeState()').then(JSON.parse);
+  await getUp();
+  await check('Ton ist aus', sounding, false);
+  await check('Nächster Tag ist schon gestellt', systemAlarm, '2027-02-04 05:04');
+  await check('Nachfrage in drei Minuten', async () => Math.round(((await awakeState()).ask - deviceNow()) / 60_000), 3);
+  await page("document.getElementById('agendaDlg').close()");
+  let round = await awakeState();
+  clockAt(round.ask - 5000);
+  await check('Frage ist da, als einziger Hinweis', notices, 'wach:9', 60);
+  await check('Frage steht auch in der offenen App', () => page("document.getElementById('awakeDlg').open"), true);
+  await check('Während der Frage bleibt es still', sounding, false);
+  evidence('wach');
+  await lock();
+  clockAt(round.ring - 5000);
+  await check('Ohne Antwort klingelt es wieder', () => sounding() && foreground(), true, 60);
+  await check('Weckbildschirm ist wieder da', phase, 'ring');
+  await getUp();
+  await check('Ton ist aus', sounding, false);
+  await check('Folgetag bleibt gestellt', systemAlarm, '2027-02-04 05:04');
+
+  title('Nachfrage übersteht ein App-Update, „Ja, ich bin wach“ beendet sie');
+  round = await awakeState();
+  adb('install', '-r', APK);
+  await sleep(3000);
+  clockAt(round.ask - 5000);
+  await check('Frage kommt auch ohne offene App', notices, 'wach:9', 60);
+  sh(`am broadcast -a ${PKG}.AWAKE_YES -n ${PKG}/.ExtrasReceiver`);
+  await check('Danach steht wieder nur der nächste Wecker da', () => /^abend|^wecker|:8$/.test(notices()) && !notices().includes(' '), true);
+  clockAt(round.ring + 5000);
+  await sleep(8000);
+  await check('Bestätigt: kein weiteres Klingeln', sounding, false);
+  await check('Folgetag bleibt gestellt', systemAlarm, '2027-02-04 05:04');
+
+  title('Widget: erst nachfragen, dann überspringen');
+  const widget = () => sh(`am broadcast -a ${PKG}.WIDGET_SKIP -n ${PKG}/.ExtrasReceiver`);
+  widget();
+  await sleep(9000);
+  await check('Ein Tipp allein ändert nichts', systemAlarm, '2027-02-04 05:04');
+  widget();
+  await sleep(1000);
+  widget();
+  await check('Zwei Tipps überspringen nur den nächsten', systemAlarm, '2027-02-05 05:04');
+
+  title('Frost: früher nur als Vorschlag');
+  await setClock('2027-02-03 20:30:00');
+  await openApp();
+  await editTime('05:04');
+  await check('Wieder Donnerstag', systemAlarm, '2027-02-04 05:04');
+  await check('Frost eingeschaltet', () => page(`MorgenlichtExtras.save('{"frost":10}')`), true);
+  patch({ weather: { date: '2027-02-04', min: -3, at: deviceNow() } });
+  const suggestion = () => page("(() => { const x = JSON.parse(MorgenlichtExtras.outlook()); return [x.suggest || '', x.reason || ''].join(); })()");
+  await check('Bei -3 Grad: 04:50 statt 05:04', suggestion, '04:50,frost');
+  patch({ weather: { date: '2027-02-04', min: 4, at: deviceNow() } });
+  await check('Bei +4 Grad kein Vorschlag', suggestion, ',');
+  await check('Wecker unverändert', systemAlarm, '2027-02-04 05:04');
+
+  title('Philips Hue: nachgebaute Bridge im Netz');
+  const control = async (what) => (await fetch('http://127.0.0.1:9444/' + what, { signal: AbortSignal.timeout(10_000) })).json();
+  // Unter Linux darf sonst nur root den Anschluss 443 öffnen
+  if (process.platform === 'linux') try { execFileSync('sudo', ['-n', 'sysctl', '-w', 'net.ipv4.ip_unprivileged_port_start=443'], { stdio: 'ignore' }); } catch {}
+  const bridge = spawn(process.execPath, [fileURLToPath(new URL('./hue-bruecke.mjs', import.meta.url))], { stdio: ['ignore', 'pipe', 'inherit'] });
+  try {
+    await new Promise((resolve, reject) => {
+      bridge.stdout.once('data', resolve);
+      bridge.once('exit', () => reject(new Error('Nachgebaute Bridge startet nicht')));
+    });
+    sh('svc wifi enable; svc data enable');
+    await check('Emulator erreicht den Rechner', () => sh('ping -c 1 -W 2 10.0.2.2 >/dev/null 2>&1 && echo ja || echo nein').trim(), 'ja', 90);
+    await page(`${UI}.extrasPanel()`);
+    const pair = (ip) => page(`(() => { const d = ${UI}.document; d.getElementById('xHueIp').value = '${ip}'; d.getElementById('xHuePair').click(); })()`);
+    const before = await text('xHueState');
+    await pair('8.8.8.8');
+    await check('Adresse außerhalb des WLANs wird abgelehnt', () => text('xHueState'), (v) => v.includes('192.168.178.30'));
+    await pair('10.0.2.2');
+    await check('Ohne Knopfdruck keine Verbindung', async () => (await text('xHueState')) === before && (await control('log')).some((x) => x.path === '/api'), true);
+    await control('knopf');
+    await pair('10.0.2.2');
+    await check('Nach dem Knopfdruck: Raum zur Auswahl', () => text('xHueList'), 'Schlafzimmer', 30);
+    await click('#xHueList button');
+    await check('Raum gewählt, Lampen an', async () => { const x = (await extras()).hue; return [x.room, x.on, x.level].join(); }, 'Schlafzimmer,true,80');
+    await check('Schlüssel der Bridge bleibt in Android', async () => /schluessel|"key"|"pin"/.test(JSON.stringify(await extras())), false);
+    evidence('hue');
+    await closePanel();
+    const puts = async (from) => (await control('log')).slice(from).filter((x) => x.method === 'PUT').map((x) => x.body);
+    let mark = (await control('log')).length;
+    await lock();
+    await setClock('2027-02-04 04:43:50');
+    await check('Lichtbeginn: gedimmt und warm, dann langsam heller', async () => {
+      const [dim, rise] = await puts(mark);
+      return !!rise && dim.dimming.brightness === 1 && dim.color_temperature.mirek === 500 &&
+        rise.dimming.brightness === 80 && rise.dynamics.duration > 15 * 60_000 && rise.dynamics.duration <= 20 * 60_000;
+    }, true, 60);
+    await check('Sonnenaufgang läuft auch auf dem Handy', phase, 'sunrise');
+    mark = (await control('log')).length;
+    await page("document.getElementById('stop').click()");
+    await check('Für heute aus: Lampen gehen aus', async () => JSON.stringify((await puts(mark)).at(-1) || null), '{"on":{"on":false}}', 30);
+    await check('Nächster Termin', systemAlarm, '2027-02-05 05:04');
+    await control('tausch');
+    mark = (await control('log')).length;
+    await page('MorgenlichtExtras.hueTest()');
+    await sleep(15_000);
+    await check('Fremdes Gerät mit anderem Zertifikat bekommt nichts', async () => (await control('log')).length - mark, 0);
+  } finally {
+    sh('svc wifi disable; svc data disable');
+    await control('ende').catch(() => bridge.kill());
+  }
   removeEvents();
 } catch (error) {
   failed++;

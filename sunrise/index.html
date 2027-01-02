@@ -707,8 +707,8 @@
     #demo.oled.nightBright footer, #demo.oled.nightBright .circle { opacity:1; }
     #quickSkip { margin-top:6px; width:100%; }
     #notice[role=button] { cursor:pointer; }
-    #intelLine { margin-top:6px; width:100%; font-size:13px; color:#ffcca7; }
-    #intelLine[hidden], #panel [hidden] { display:none; }
+    #intelLine, #extrasLine { margin-top:6px; width:100%; font-size:13px; color:#ffcca7; }
+    #intelLine[hidden], #extrasLine[hidden], #panel [hidden] { display:none; }
     #panel .fact { min-height:38px; padding:5px 0; font-size:14px; }
     #intelHealth { margin-top:10px; }
     #panel .fact b { font-weight:500; text-align:right; color:#ffdbb9; max-width:60%; }
@@ -716,6 +716,9 @@
     #intelFixed { grid-template-columns:repeat(7,1fr); }
     #intelModes button, #intelFixed button { width:100%; margin:0; min-height:44px; }
     #intelModes [aria-pressed='true'], #intelFixed [aria-pressed='true'] { color:#ffcca7; background:#422f29; }
+    #xEveningTime { width:auto; flex-shrink:0; font-size:16px; }
+    #panel input:not([type]) { min-width:0; width:52%; padding:12px; border:0; border-radius:14px; background:#101824; color:#fff; font-size:16px; }
+    #panel p a { color:#ffcca7; }
     .health small { white-space:normal; }
     .health[data-level='bad'] { color:#ff9c8a; }
     .health[data-level='check'], .health[data-level='unknown'] { color:#ffca99; }
@@ -755,6 +758,7 @@
         <div id="days"></div>
         <button class="choice" id="quickSkip" onclick="quickSkip()"></button>
         <button class="choice" id="intelLine" onclick="intelligencePanel()" hidden></button>
+        <button class="choice" id="extrasLine" onclick="extrasPanel()" hidden></button>
       </div>
       <article>
         <button class="row" onclick="light()">
@@ -795,6 +799,7 @@
   </dialog>
   <script src="leben.js"></script>
   <script src="intelligence.js"></script>
+  <script src="extras.js"></script>
   <script>
     const cloneData = (value) => JSON.parse(JSON.stringify(value));
     const host = parent.Sunrise;
@@ -919,6 +924,7 @@
       smart.textContent = s.auto
         ? t('Automatik ','Automatic ') + shortDate(s.auto.date) + ': ' + s.auto.time + t(' statt ',' instead of ') + s.auto.base + ' · ' + reasonText(s.auto.reason)
         : t('Automatik an · Wochenplan gilt','Automatic on · weekly schedule applies');
+      renderOutlook();
       $('enabled').checked = !!state.end;
       $('armNow').textContent = state.resume
         ? t('Wecker fortsetzen', 'Resume alarm')
@@ -2832,6 +2838,7 @@ let motion = 0,
         (x.canVibrate ? check('vibrate', t('Vibration','Vibration')) : '') +
         (x.calendar ? check('agendaOn', t('Termine am Morgen','Morning agenda')) : '') +
         (intelligenceBridge() ? '<button class="choice" onclick="intelligencePanel()">Sunrise Intelligence</button>' : '') +
+        (extrasBridge() ? '<button class="choice" onclick="extrasPanel()">'+t('Alltag-Extras','Everyday extras')+'</button>' : '') +
         (x.custom ? toggle(t('Eigener Weckton statt Mix','Custom alarm instead of mix'), 'custom') : '') +
         '<button class="choice" onclick="host.pickAudio()">' +
         t('Eigene Audiodatei wählen','Choose audio file') + '</button>' +
@@ -3302,6 +3309,9 @@ let motion = 0,
         stop();
       },
       powerChanged(){autoNight()},
+      extras: extrasAnswer,
+      /** Aus dem Abend-Check geöffnet. Während Sonnenaufgang und Klingeln bleibt der Weckbildschirm vorn. */
+      openExtras(){ if(extrasBridge()?.consumeOpen() && host.idle()) extrasPanel(); },
       release(){life.release?.();lastPaint=-Infinity},
       draw(canvas, p, scene, sun, variant) {
         const old = s.sun;
@@ -3349,6 +3359,7 @@ let motion = 0,
       stop();
     });
     render();
+    setTimeout(()=>SunriseUI.openExtras(),0);
     window.onresize = render;
     // Nur die Restzeit aktualisieren; keine erneute Grafik, Speicherung oder Weckerplanung, wenn nichts geändert ist.
     setInterval(() => {

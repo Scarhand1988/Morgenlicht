@@ -44,6 +44,13 @@ final class WakeHistory {
             ZonedDateTime at = Instant.ofEpochMilli(planned).atZone(ZoneId.systemDefault());
             String date = at.toLocalDate().toString();
             if (date.equals(new JSONObject(p.getString("pending", "{}")).optString("date"))) return;
+            // Noch einmal geklingelt, weil die Aufsteh-Kontrolle ohne Antwort blieb: derselbe Morgen mit derselben Weckzeit
+            for (JSONObject day : days(p, at.toLocalDate())) {
+                if (!date.equals(day.optString("date"))) continue;
+                day.remove("off");
+                p.edit().putString("pending", day.toString()).apply();
+                return;
+            }
             int alarm = at.getHour() * 60 + at.getMinute();
             JSONObject rules = AlarmScheduler.weeklyRules(context), auto = rules.optJSONObject("auto");
             boolean shifted = auto != null && date.equals(auto.optString("date"));
