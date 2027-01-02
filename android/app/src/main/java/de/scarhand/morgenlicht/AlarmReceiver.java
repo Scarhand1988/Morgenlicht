@@ -45,6 +45,11 @@ public class AlarmReceiver extends BroadcastReceiver {
         if (planned <= 0) return;
         String phase = intent.getStringExtra(AlarmScheduler.EXTRA_PHASE);
         if (phase == null) phase = "ring";
+        if ("recheck".equals(phase)) {
+            // Nachts, ohne Licht und Ton: gilt der Urlaub noch, wegen dem dieser Termin später liegt?
+            AlarmScheduler.recheckAuto(context);
+            return;
+        }
         if ("ring".equals(phase) && planned > System.currentTimeMillis() + 1000L) return;
         AlarmLog.add(context, "Android hat ausgelöst: " + name(phase, true), "Triggered by Android: " + name(phase, false));
         if ("guard".equals(phase)) {

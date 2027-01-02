@@ -707,6 +707,19 @@
     #demo.oled.nightBright footer, #demo.oled.nightBright .circle { opacity:1; }
     #quickSkip { margin-top:6px; width:100%; }
     #notice[role=button] { cursor:pointer; }
+    #intelLine { margin-top:6px; width:100%; font-size:13px; color:#ffcca7; }
+    #intelLine[hidden], #panel [hidden] { display:none; }
+    #panel .fact { min-height:38px; padding:5px 0; font-size:14px; }
+    #intelHealth { margin-top:10px; }
+    #panel .fact b { font-weight:500; text-align:right; color:#ffdbb9; max-width:60%; }
+    #intelModes, #intelFixed { display:grid; grid-template-columns:repeat(3,1fr); gap:6px; }
+    #intelFixed { grid-template-columns:repeat(7,1fr); }
+    #intelModes button, #intelFixed button { width:100%; margin:0; min-height:44px; }
+    #intelModes [aria-pressed='true'], #intelFixed [aria-pressed='true'] { color:#ffcca7; background:#422f29; }
+    .health small { white-space:normal; }
+    .health[data-level='bad'] { color:#ff9c8a; }
+    .health[data-level='check'], .health[data-level='unknown'] { color:#ffca99; }
+    .health .choice { width:auto; flex-shrink:0; padding:6px 14px; }
   </style>
   <main>
     <header>
@@ -741,6 +754,7 @@
         /></label>
         <div id="days"></div>
         <button class="choice" id="quickSkip" onclick="quickSkip()"></button>
+        <button class="choice" id="intelLine" onclick="intelligencePanel()" hidden></button>
       </div>
       <article>
         <button class="row" onclick="light()">
@@ -875,7 +889,7 @@
       );
     }
     function next() {
-      if (s.pause || s.skip || s.onceDate || s.holidays.length) {
+      if (s.auto || s.pause || s.skip || s.onceDate || s.holidays.length) {
         const d = new Date(parent.MorgenlichtZeit.plan(audioPlan.schedule(draft()), Date.now()).end);
         return {d,i:(d.getDay()+6)%7,n:Math.round((new Date(d).setHours(12,0,0,0)-new Date().setHours(12,0,0,0))/864e5)};
       }
@@ -893,12 +907,18 @@
     }
     let lastHomeState;
     function render() {
+      tidyAuto();
       const state = host.state();
       lastHomeState = JSON.stringify([state.end,state.start,state.earlier,state.confirmed,state.warning,state.message,tomorrow()]);
       const skip = $('quickSkip');
       skip.textContent = s.skip === tomorrow() ? t('Morgen wieder wecken','Restore tomorrow') : t('Morgen überspringen','Skip tomorrow');
       skip.setAttribute('aria-pressed', String(s.skip === tomorrow()));
       if (state.native && state.end) follow();
+      const smart = $('intelLine');
+      smart.hidden = !(s.auto || intelMode === 'auto');
+      smart.textContent = s.auto
+        ? t('Automatik ','Automatic ') + shortDate(s.auto.date) + ': ' + s.auto.time + t(' statt ',' instead of ') + s.auto.base + ' · ' + reasonText(s.auto.reason)
+        : t('Automatik an · Wochenplan gilt','Automatic on · weekly schedule applies');
       $('enabled').checked = !!state.end;
       $('armNow').textContent = state.resume
         ? t('Wecker fortsetzen', 'Resume alarm')
@@ -919,7 +939,7 @@
       const notice = $('notice');
       if (state.native && state.end && !state.warning)
         notice.textContent += state.earlier ? t(" · Früherer Systemalarm"," · Earlier system alarm") : state.confirmed ? t(' · ✓ Systemalarm',' · ✓ System alarm') : t(' · System prüfen',' · Check system');
-      notice.onclick = state.native ? () => host.diagnostics() : null;
+      notice.onclick = state.native ? healthPanel : null;
       if(state.native){
         notice.setAttribute('role','button');
         notice.tabIndex=0;
@@ -1142,7 +1162,7 @@
         library = d.library;
       }
     } catch {}
-    const defaults = {skip:'',pause:'',onceDate:'',onceTime:'',holidays:[],splitVolume:false,weekendVolume:35,maxSnooze:-1,keys:false,safety:false,preBuzz:false,clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false,naturalMorning:false,nightRed:false,nightAdaptive:false,nightX:0,nightY:0};
+    const defaults = {auto:null,autoBlock:'',skip:'',pause:'',onceDate:'',onceTime:'',holidays:[],splitVolume:false,weekendVolume:35,maxSnooze:-1,keys:false,safety:false,preBuzz:false,clockSize:65, autoNight:false, fromHour:21, toHour:7, layers:false,naturalMorning:false,nightRed:false,nightAdaptive:false,nightX:0,nightY:0};
     function restore() {
       let p = profiles[active];
       Object.assign(s, defaults, p.s);
@@ -2281,7 +2301,7 @@ let motion = 0,
         '<button class="cta" onclick="' +
         save +
         '">' +
-        (save.startsWith('saveTime') && init.native ? t('Weckzeit übernehmen', 'Apply alarm time') : t('Speichern', 'Save')) +
+        (save === 'panelEl.close()' ? t('Schließen', 'Close') : save.startsWith('saveTime') && init.native ? t('Weckzeit übernehmen', 'Apply alarm time') : t('Speichern', 'Save')) +
         '</button>';
       if (!panelEl.open) panelEl.showModal();
       panelEl.scrollTop = 0;
@@ -2289,6 +2309,7 @@ let motion = 0,
     panelEl.onclose = () => {
       if (!demoEl.open && !panelEl.open) silence();
       render();
+      setTimeout(automaticWhenIdle, 0);
     };
     function edit(j) {
       let all = j === undefined;
@@ -2305,6 +2326,7 @@ let motion = 0,
                 'Eigene Weckzeit für diesen Tag.',
                 'Set a time for this day.',
               )) +
+          (s.auto && dayIndex(s.auto.date) === j ? ' ' + t('Die Automatik hat diesen Termin einmalig verschoben auf ', 'Automatic moved this alarm once to ') + s.auto.time + '.' : '') +
           '</p><input type="time" id="inputTime" value="' +
           times[j] +
           '">' +
@@ -2399,12 +2421,14 @@ let motion = 0,
     }
     function quickSkip() {
       const date=tomorrow();
+      dropFutureAuto();
       if(s.skip===date) s.skip='';
       else { s.skip=date; s.onceDate=''; s.onceTime=''; }
       render();
     }
     function exception(key,value) {
       const date = tomorrow();
+      dropFutureAuto();
       if (key==='skip' || key==='once') {
         s.skip = key==='skip' && value ? date : '';
         s.onceDate = key==='once' && value ? date : '';
@@ -2430,6 +2454,8 @@ let motion = 0,
         '<p>'+t('Nächster Termin im Plan' ,'Next scheduled time')+' · '+next().d.toLocaleString(s.en?'en-GB':'de-DE')+'</p>');
     }
     const intelligenceBridge = () => parent.MorgenlichtIntelligence;
+    const I = SunriseIntelligence;
+    const parsed = read => { try { return JSON.parse(read()) || {}; } catch { return {}; } };
     function intelligenceSnapshot() {
       const bridge=intelligenceBridge();
       if(!bridge)return {};
@@ -2437,77 +2463,315 @@ let motion = 0,
         const x=JSON.parse(bridge.snapshot());
         if(x.enabled && x.usage){
           const history=Array.isArray(x.history)?x.history:[];
-          const fresh=SunriseIntelligence.summarize(x.events||[],x.from,x.to);
-          x.history=SunriseIntelligence.merge(history,fresh);
+          const fresh=I.summarize(x.events||[],x.from,x.to);
+          x.history=I.merge(history,fresh);
           if(JSON.stringify(x.history)!==JSON.stringify(history) && !bridge.saveHistory(JSON.stringify(x.history)))x.saveFailed=true;
         }
         return x;
       }catch{return {}}
     }
+    /** Gemeinsame Grundlage für Anzeige, Vorschlag und Automatik. */
+    function intelligenceState(x=parsed(()=>intelligenceBridge().overview())) {
+      const config=I.config(x.config), learning=!!(x.enabled&&x.usage);
+      const cal=parsed(()=>intelligenceBridge().vacationDays());
+      const today=I.day(new Date()), vacation=cal.known&&Array.isArray(cal.days)?cal.days:[];
+      const freeDays=[...vacation];
+      for(let n=-28;config.state&&n<=14;n++){const d=I.addDays(today,n);if(I.holiday(d,config.state))freeDays.push(d);}
+      return {x,config,learning,cal,today,
+        mode:!learning?'manual':config.mode||'adaptive',
+        calendar:!x.calendars?.length?'none':cal.known?'known':'unknown',
+        rows:I.enrich(x.history||[],x.alarms||[],freeDays),
+        // '' = normaler Tag
+        freeOn:d=>vacation.includes(d)?'vacation':I.holiday(d,config.state)?'holiday':'',
+        bases:times.map(I.minute)};
+    }
+    const assessDay=(state,date)=>I.assess(state.rows,date,{free:state.freeOn(date)?true:undefined,bases:state.bases});
+    const dayIndex=date=>(new Date(date+'T12:00:00').getDay()+6)%7;
+    const planNow=(data,now)=>parent.MorgenlichtZeit.plan(audioPlan.schedule(data),now);
+
+    /* ---------- Automatik ---------- */
+    let intelMode='';
+    /** Verfallene, von Hand überholte oder nachts zurückgenommene Anpassung entfernen. */
+    function tidyAuto() {
+      if(!s.auto)return;
+      if(s.auto.date===host.reverted?.())s.autoBlock=s.auto.date;
+      else if(audioPlan.autoRule({s,days,times})&&s.auto.date>=audioPlan.localDate(new Date()))return;
+      s.auto=null;
+    }
+    /**
+     * Liegen verschobene und alte Weckzeit noch beide mindestens `minutes` in der Zukunft? Nur dann darf eine Anpassung
+     * weg: Sonst fiele der heutige Wecker aus (alte Zeit schon vorbei) oder klingelte ein zweites Mal (schon geweckt).
+     */
+    const autoOpen=(minutes=1,now=Date.now())=>!!s.auto&&[s.auto.time,s.auto.base].every(v=>+new Date(s.auto.date+'T'+v+':00')-now>=minutes*60000);
+    /** Eigene Entscheidungen ersetzen eine künftige Anpassung. Was heute gilt, bleibt. */
+    function dropFutureAuto(){ if(s.auto?.date>audioPlan.localDate(new Date()))s.auto=null; }
+    function automaticDecision(state,now=Date.now()) {
+      const data=draft();data.s.auto=null;
+      const plan=planNow(data,now),target=audioPlan.localDate(new Date(plan.end)),i=dayIndex(target),free=state.freeOn(target);
+      return {target,base:times[i],free,...I.decide({config:{...state.config,mode:state.mode},target,base:I.minute(times[i]),free:!!free,
+        calendar:state.calendar,rec:assessDay(state,target),now,lead:s.light?Number(s.duration):0,enabledDay:!!days[i],
+        skip:s.skip,pause:s.pause,onceDate:s.onceDate,holidays:s.holidays,blocked:s.autoBlock})};
+    }
+    function runAutomatic() {
+      const bridge=intelligenceBridge();
+      if(!bridge||!init.native||!host.idle()||panelEl.open||demoEl.open)return;
+      const state=intelligenceState();
+      intelMode=state.mode;
+      if(state.mode!=='auto'&&!s.auto)return;
+      // Nur anfassen, was Android genau so gespeichert hat. Schlummern, Überspringen und fremde Stände bleiben unberührt.
+      flush();
+      const now=Date.now(),system=host.state();
+      // Zu nah am Wecken nichts mehr verändern. Hat der Nutzer die Automatik ausgeschaltet, gilt sofort die alte Zeit.
+      const ahead=state.mode==='auto'?60+(s.light?Number(s.duration):0):1, over=s.auto&&[s.auto.time,s.auto.base].every(v=>+new Date(s.auto.date+'T'+v+':00')<now);
+      if(s.auto&&!over&&!autoOpen(ahead,now))return;
+      if(!system.end||!system.start||planNow(draft(),now).end!==system.end)return;
+      const d=automaticDecision(state,now),before=s.auto;
+      if(d.time){
+        if(before?.date===d.target&&before.time===d.time&&before.calendar===(d.free==='vacation'))return;
+        s.auto={date:d.target,time:d.time,base:d.base,calendar:d.free==='vacation',reason:d.free||d.reason};
+      } else {
+        if(!before||d.reason==='near')return;
+        s.auto=null;
+      }
+      flush();
+      const wanted=planNow(draft(),now).end;
+      if(host.state().end!==wanted){
+        // Nicht bestätigt: zurück zum Wochenplan statt zu einem ungeprüften Stand
+        s.auto=null;s.autoBlock=d.target;flush();render();
+        notify(t('Automatik konnte nicht stellen. Es gilt der Wochenplan.','Automatic change failed. Weekly schedule applies.'));
+        return;
+      }
+      const from=before?.date===d.target?before.time:d.base, to=d.time||d.base;
+      if(from!==to)bridge.logChange(d.target,from,to,d.time?(d.free||d.reason):'withdrawn');
+      render();
+    }
+    function undoAuto() {
+      if(!autoOpen()){intelligencePanel();return;}
+      const {date,time,base}=s.auto;
+      s.autoBlock=date;s.auto=null;
+      flush();render();
+      intelligenceBridge()?.logChange(date,time,base,'undone');
+      intelligencePanel();
+      notify(t('Wieder ','Back to ')+base);
+    }
+    function reasonText(code) {
+      return {
+        vacation:t('Urlaub im Kalender','Vacation in calendar'),holiday:t('Feiertag','Public holiday'),free:t('freier Tag','Day off'),
+        work:t('üblicher Rhythmus an Arbeitstagen','Usual workday rhythm'),weekday:t('üblicher Rhythmus an diesem Wochentag','Usual rhythm on this weekday'),
+        withdrawn:t('Grund entfallen','Reason no longer applies'),reverted:t('Urlaub nicht mehr bestätigt','Vacation no longer confirmed'),undone:t('von dir zurückgenommen','Undone by you'),
+        mode:t('Die Automatik ist aus.','Automatic is off.'),plan:t('Kein regulärer Wecktermin.','No regular alarm.'),
+        manual:t('Deine eigene Ausnahme hat Vorrang.','Your own exception takes priority.'),blocked:t('Du hast die Anpassung für diesen Tag zurückgenommen.','You undid the change for this day.'),
+        calendar:t('Der Kalender ist gerade nicht verlässlich lesbar.','Calendar cannot be read reliably.'),fixed:t('Dieser Tag ist eine feste Weckzeit.','This day has a fixed alarm time.'),
+        uncertain:t('Noch nicht genug sichere Beobachtungen.','Not enough reliable observations yet.'),irregular:t('Dein Rhythmus ist zurzeit zu unregelmäßig.','Your rhythm is too irregular right now.'),
+        limits:t('Die Weckzeit liegt außerhalb deiner Grenzen.','The alarm time is outside your limits.'),same:t('Weckzeit und Rhythmus passen schon zusammen.','Alarm time already matches your rhythm.'),
+        near:t('Der Wecker ist zu nah, er bleibt unverändert.','The alarm is too close, it stays unchanged.'),
+      }[code]||'';
+    }
+    const levelText=level=>({high:t('hoch','high'),medium:t('mittel','medium'),low:t('niedrig','low')})[level];
+    const shortDate=date=>new Date(date+'T12:00:00').toLocaleDateString(s.en?'en-GB':'de-DE',{weekday:'short',day:'2-digit',month:'2-digit'});
+
+    /* ---------- Wecker-Gesundheit ---------- */
+    function healthPanel() {
+      const h=host.health?.();
+      if(!h){host.diagnostics();return;}
+      const names={
+        status:[t('Gerätestatus nicht lesbar','Device status unavailable')],
+        registered:[t('Wecker bei Android angemeldet','Alarm registered with Android'),host.state().end?t('Anmeldung fehlt. Wecker bitte neu stellen.','Registration missing. Please set the alarm again.'):t('Es ist kein Wecker gestellt.','No alarm is set.')],
+        exact:[t('Exakte Wecker erlaubt','Exact alarms allowed'),t('Ohne diese Erlaubnis klingelt kein Wecker.','No alarm can ring without this permission.')],
+        sound:[t('Weckton bereit','Alarm sound ready'),t('Stumm oder Tondatei fehlt. Klangmixer prüfen.','Silent or audio file missing. Check the sound mixer.')],
+        volume:[t('Wecker-Lautstärke','Alarm volume'),t('Sehr leise oder auf 0.','Very low or at 0.')],
+        dnd:[t('Nicht stören','Do Not Disturb'),t('Aktiv. Wecker müssen als Ausnahme erlaubt sein; „Totale Stille“ macht auch Wecker stumm.','Active. Alarms must be allowed; “Total silence” mutes alarms too.')],
+        background:[t('Hintergrund nicht eingeschränkt','Background not restricted'),t('Akkunutzung steht auf „Eingeschränkt“. Android bremst dann Wecker.','Battery usage is “Restricted”. Android then delays alarms.')],
+        notifications:[t('Benachrichtigungen','Notifications'),t('Aus oder leise gestellt. Der Weckbildschirm kann ausbleiben.','Off or silenced. The alarm screen may not appear.')],
+        fullscreen:[t('Weckbildschirm über der Sperre','Alarm screen over lock screen'),t('Nicht erlaubt. Es klingelt, aber der Bildschirm bleibt evtl. aus.','Not allowed. It rings, but the screen may stay off.')],
+        battery:[t('Akku-Optimierung','Battery optimisation'),t('Ist noch aktiv. Bitte für Sunrise Clock ausschalten.','Still active. Please turn it off for Sunrise Clock.')],
+      };
+      sheet(t('Wecker-Gesundheit','Alarm health'),'<p id="healthSummary"></p><div id="healthList"></div>'+
+        '<p>'+t('Das kann keine App umgehen: Nach „Stopp erzwingen“ in den Android-Einstellungen klingelt nichts, bis du Sunrise Clock wieder öffnest. Ist das Handy aus, klingelt es erst nach dem Einschalten, höchstens 15 Minuten verspätet.','No app can work around this: after “Force stop” in Android settings nothing rings until you open Sunrise Clock again. If the phone is off, it rings only after switching on, up to 15 minutes late.')+'</p>'+
+        '<button class="choice" id="healthFull">'+t('Ausführliche Geräteprüfung','Full device check')+'</button>','panelEl.close()');
+      $('healthSummary').textContent=healthText(h);
+      for(const item of h.items){
+        const row=document.createElement('div'),text=document.createElement('span'),[name,hint]=names[item.id];
+        row.className='row health';row.dataset.level=item.level;
+        text.textContent=(item.level==='ok'?'✓ ':item.level==='bad'?'✕ ':'! ')+name;
+        if(item.level!=='ok'&&hint){const small=document.createElement('small');small.textContent=hint;text.append(small);}
+        row.append(text);
+        if(item.fix){const b=document.createElement('button');b.className='choice';b.textContent=t('Öffnen','Open');b.onclick=()=>host.fix(item.fix);row.append(b);}
+        $('healthList').append(row);
+      }
+      $('healthFull').onclick=()=>{panelEl.close();host.diagnostics();};
+    }
+    const healthText=h=>h.level==='ok'?t('Alle Voraussetzungen erfüllt.','All requirements met.'):
+      h.level==='bad'?t('Achtung: Das Wecken ist gefährdet.','Warning: the alarm may fail.'):
+      h.open+(h.open===1?t(' Punkt prüfen.',' item to check.'):t(' Punkte prüfen.',' items to check.'));
+
+    /* ---------- Übersicht ---------- */
     function intelligencePanel() {
       const bridge=intelligenceBridge();
       if(!bridge)return;
-      const x=intelligenceSnapshot(), tomorrowDate=tomorrow();
-      let cal={known:false,vacation:false};
-      try{cal=JSON.parse(bridge.vacationTomorrow())}catch{}
-      const rec=SunriseIntelligence.recommend(x.history||[],tomorrowDate,cal.vacation===true);
-      const i=(new Date(tomorrowDate+'T12:00:00').getDay()+6)%7;
+      const again=panelEl.open&&!!$('intelStatus'), scroll=again?panelEl.scrollTop:0,
+        unfolded=again?[...panelEl.querySelectorAll('details[open]')].map(d=>d.id):[];
+      const state=intelligenceState(intelligenceSnapshot()),{x,config,mode}=state,tomorrowDate=tomorrow();
+      intelMode=mode;
+      const rec=assessDay(state,tomorrowDate),i=dayIndex(tomorrowDate),free=state.freeOn(tomorrowDate);
       const canApply=()=>{
-        if(!host.idle()||demoEl.open||!x.enabled||!x.usage||x.saveFailed||(x.calendar&&!cal.known))return false;
-        const now=Date.now(),state=host.state();
-        const expected=parent.MorgenlichtZeit.plan(audioPlan.schedule(draft()),now);
-        return SunriseIntelligence.mayApply({
-          target:tomorrowDate,proposed:rec.time,now,plannedEnd:state.end,plannedStart:state.start,
-          expectedEnd:expected.end,expectedStart:expected.start,confirmed:state.confirmed,
+        if(!host.idle()||demoEl.open||mode==='manual'||!x.enabled||!x.usage||x.saveFailed||state.calendar==='unknown')return false;
+        const now=Date.now(),system=host.state(),expected=planNow(draft(),now);
+        return I.mayApply({
+          target:tomorrowDate,proposed:rec.time,now,plannedEnd:system.end,plannedStart:system.start,
+          expectedEnd:expected.end,expectedStart:expected.start,confirmed:system.confirmed,
           skip:s.skip,pause:s.pause,onceDate:s.onceDate,holidays:s.holidays,enabledDay:!!days[i],
           lead:s.light?Number(s.duration):0
         });
       };
+      const fact=(id,label)=>'<div class="row fact"><span>'+label+'</span><b id="'+id+'"></b></div>';
+      const limitRow=(key,label,max)=>'<h3>'+label+'</h3><label class="row">'+t('Frühestens','Earliest')+'<input type="time" id="intel_'+key+'_earliest"></label>'+
+        '<label class="row">'+t('Spätestens','Latest')+'<input type="time" id="intel_'+key+'_latest"></label>'+
+        '<label class="row">'+t('Höchstens verschieben','Maximum shift')+'<select id="intel_'+key+'_shift">'+
+        [5,10,15,20,30,45,60,90,120,180].filter(m=>m<=max).map(m=>'<option value="'+m+'">'+m+' min</option>').join('')+'</select></label>';
       sheet('Sunrise Intelligence',
-        '<p>'+t('Optional und lokal: Entsperrzeiten sind ein Hinweis auf deine Routine, keine Schlafmessung. Lernen erfolgt bei geöffneter App. Es wird kein Wecker automatisch verschoben.','Optional and local: unlock times suggest a routine, not sleep. Learning runs while the app is open. Alarms are never moved automatically.')+'</p>'+
-        '<p id="intelStatus"></p><button class="choice" id="intelPermission">'+t('Nutzungszugriff freigeben','Grant usage access')+'</button>'+
+        fact('intelNext',t('Nächste Weckzeit','Next alarm'))+fact('intelLight',t('Sonnenaufgang ab','Sunrise from'))+
+        fact('intelRhythm',t('Rhythmus Arbeitstage','Workday rhythm'))+fact('intelRhythmFree',t('Rhythmus freie Tage','Days off rhythm'))+
+        fact('intelVacation',t('Urlaub und Feiertage','Vacation and holidays'))+
+        '<button class="choice" id="intelHealth"></button>'+
+        '<h3>'+t('Betriebsmodus','Mode')+'</h3><div id="intelModes">'+[['manual',t('Manuell','Manual')],['adaptive',t('Adaptiv','Adaptive')],['auto',t('Automatisch','Automatic')]]
+          .map(([m,n])=>'<button class="choice" data-mode="'+m+'" aria-pressed="'+(m===mode)+'">'+n+'</button>').join('')+'</div><p id="intelModeText"></p>'+
+        '<div id="intelAuto" hidden><p id="intelAutoText"></p><button class="choice" id="intelUndo" onclick="undoAuto()"></button></div>'+
+        '<h3>'+t('Vorschlag für morgen','Suggestion for tomorrow')+'</h3><p id="intelSuggestion"></p>'+
+        '<button class="choice" id="intelApply">'+t('Nur morgen übernehmen','Apply tomorrow only')+'</button>'+
+        '<h3>'+t('Lernen','Learning')+'</h3><p>'+t('Freiwillig und nur auf diesem Gerät. Entsperrzeiten zeigen Ruhe- und Aktivitätszeiten, keinen Schlaf. Gelernt wird, wenn du die App öffnest.','Optional and only on this device. Unlock times show rest and activity, not sleep. Learning happens when you open the app.')+'</p>'+
         '<label class="row">'+t('Gewohnheiten lernen','Learn habits')+'<input id="intelEnabled" type="checkbox"></label>'+
-        '<button class="choice" id="intelRefresh">'+t('Erneut prüfen','Refresh')+'</button>'+
-        '<h3>FamilyWall</h3><p>'+t('Synchronisiere FamilyWall mit dem Android-Kalender. Wähle deinen eigenen Kalender und den exakten Titel deines ganztägigen Urlaubs.','Sync FamilyWall to Android Calendar. Choose your own calendar and the exact title of your all-day vacation.')+'</p>'+
-        '<button class="choice" id="intelCalendarPermission">'+t('Kalenderzugriff freigeben','Grant calendar access')+'</button>'+
-        '<label class="row">'+t('Kalender','Calendar')+'<select id="intelCalendar"></select></label>'+
-        '<label class="row">'+t('Urlaubstitel','Vacation title')+'<input id="intelTitle" maxlength="80"></label>'+
-        '<button class="choice" id="intelCalendarSave">'+t('Kalenderwahl übernehmen','Apply calendar selection')+'</button>'+
-        '<p id="intelVacation"></p><h3>'+t('Morgen','Tomorrow')+'</h3><p id="intelSuggestion"></p>'+
-        '<button class="choice" id="intelApply">'+t('Nur morgen übernehmen','Apply tomorrow only')+'</button><p>'+t('Nur für einen bereits gestellten, regulären Wecker für morgen; feste Ausnahmen bleiben bestehen.','Only for an existing regular alarm for tomorrow; fixed exceptions remain unchanged.')+'</p>',
+        '<p id="intelStatus"></p><button class="choice" id="intelPermission">'+t('Nutzungszugriff freigeben','Grant usage access')+'</button>'+
+        '<button class="choice" id="intelRefresh">'+t('Erneut prüfen','Refresh')+'</button><button class="choice" id="intelReset">'+t('Lerndaten löschen','Delete learning data')+'</button>'+
+        '<details id="intelLimits"><summary>'+t('Grenzen der Automatik','Automatic limits')+'</summary>'+
+          limitRow('work',t('Arbeitstage','Workdays'),60)+limitRow('free',t('Freie Tage','Days off'),180)+
+          '<h3>'+t('Feste Weckzeiten','Fixed alarm times')+'</h3><p>'+t('Markierte Tage verschiebt die Automatik nie.','Automatic never moves marked days.')+'</p><div id="intelFixed">'+
+          week().map((w,j)=>'<button class="choice" data-day="'+j+'" aria-label="'+w+'" aria-pressed="'+!!config.fixed[j]+'">'+w.slice(0,2)+'</button>').join('')+'</div>'+
+          '<label class="row">'+t('Im eigenen Urlaub und an Feiertagen auch feste Tage anpassen','Also adjust fixed days on own vacation and holidays')+'<input type="checkbox" id="intelRelax"></label></details>'+
+        '<details id="intelCalendars"><summary>'+t('FamilyWall und Kalender','FamilyWall and calendars')+'</summary><p>'+t('FamilyWall muss mit dem Android-Kalender synchronisiert sein. Wähle nur Kalender mit deinem eigenen Urlaub und den genauen Titel der ganztägigen Einträge. Urlaub anderer Familienmitglieder zählt nur, wenn er genauso heißt. Nutze dann einen eigenen Titel, zum Beispiel mit deinem Namen.','FamilyWall must be synced with Android Calendar. Choose only calendars with your own vacation and the exact title of the all-day entries. Other family members’ vacation counts only if it has the same title. In that case use your own title, for example with your name.')+'</p>'+
+          '<button class="choice" id="intelCalendarPermission">'+t('Kalenderzugriff freigeben','Grant calendar access')+'</button><div id="intelCalendarList"></div>'+
+          '<label class="row">'+t('Urlaubstitel, mit Komma getrennt','Vacation titles, comma separated')+'<input id="intelTitle" maxlength="200"></label>'+
+          '<button class="choice" id="intelCalendarSave">'+t('Kalenderwahl übernehmen','Apply calendar selection')+'</button>'+
+          '<label class="row">'+t('Feiertage für','Public holidays for')+'<select id="intelState"><option value="">'+t('aus','off')+'</option>'+
+          Object.entries(I.STATES).map(([k,n])=>'<option value="'+k+'">'+n+'</option>').join('')+'</select></label></details>'+
+        '<details id="intelLog"><summary>'+t('Protokoll der Automatik','Automatic log')+'</summary><div id="intelChanges"></div></details>',
         'panelEl.close()');
+      for(const id of unfolded)if($(id))$(id).open=true;
+      panelEl.scrollTop=scroll;
+
+      const system=host.state(), health=host.health?.();
+      $('intelNext').textContent=system.end?shortDate(audioPlan.localDate(new Date(system.end)))+' · '+fmt(new Date(system.end)):t('nicht gestellt','not set');
+      $('intelLight').textContent=system.end&&system.start&&system.start<system.end?fmt(new Date(system.start)):t('kein Licht','no light');
+      // Nur vor heute liegende Tage zählen, deshalb nächster Arbeitstag bzw. freier Tag als Bezug
+      const reference=wanted=>{for(let n=1;n<15;n++){const d=I.addDays(state.today,n);if(((new Date(d+'T12:00:00').getDay()%6===0)||!!state.freeOn(d))===wanted)return d;}return tomorrowDate};
+      const rhythm=wanted=>{
+        const r=assessDay(state,reference(wanted)),e=I.evening(state.rows,wanted);
+        return r.irregular?t('unregelmäßig','irregular'):r.time?t('auf ca. ','up around ')+r.time+(e?t(' · zuletzt aktiv ',' · last active ')+e:''):t('noch offen','not yet known')+' ('+r.count+'/3)';
+      };
+      $('intelRhythm').textContent=rhythm(false);$('intelRhythmFree').textContent=rhythm(true);
+      const upcoming=[...Array(14)].map((_,n)=>I.addDays(state.today,n+1)).find(d=>state.freeOn(d));
+      $('intelVacation').textContent=state.calendar==='unknown'?({permission:t('Kalenderzugriff fehlt','No calendar access'),missing:t('Kalender nicht mehr vorhanden','Calendar no longer exists'),sync:t('Kalender wird nicht synchronisiert','Calendar is not synced')}[state.cal.problem]||t('Kalender nicht lesbar','Calendar not readable')):
+        upcoming?shortDate(upcoming)+' · '+reasonText(state.freeOn(upcoming)):
+        state.calendar==='none'&&!config.state?t('nicht eingerichtet','not set up'):t('keine in 14 Tagen','none in 14 days');
+      $('intelHealth').textContent=t('Wecker-Gesundheit: ','Alarm health: ')+(health?healthText(health):t('prüfen','check'));
+      $('intelHealth').onclick=healthPanel;
+
+      $('intelModeText').textContent={manual:t('Keine intelligenten Anpassungen und keine Vorschläge.','No smart adjustments and no suggestions.'),
+        adaptive:t('Die App schlägt vor, du entscheidest.','The app suggests, you decide.'),
+        auto:t('Die App passt den nächsten Wecker innerhalb deiner Grenzen selbst an, sobald sie geöffnet ist.','The app adjusts the next alarm within your limits whenever it is open.')}[mode];
+      const saveConfig=(change,done=true)=>{
+        const next=I.config({...config,...change});
+        if(!bridge.saveConfig(JSON.stringify(next))){notify(t('Speichern fehlgeschlagen','Save failed'));return false;}
+        automaticDue=true;
+        if(done)intelligencePanel();
+        return true;
+      };
+      const limitsText=c=>[[t('Arbeitstage','Workdays'),c.work],[t('Freie Tage','Days off'),c.free]].map(([n,l])=>n+' '+l.earliest+'–'+l.latest+t(', höchstens ',', at most ')+l.shift+' min').join('. ')+'. '+
+        t('Feste Tage: ','Fixed days: ')+(week().filter((_,j)=>c.fixed[j]).map(w=>w.slice(0,2)).join(', ')||t('keine','none'))+'.'+
+        (c.relax?' '+t('Im Urlaub und an Feiertagen dürfen auch feste Tage angepasst werden.','On vacation and holidays fixed days may be adjusted too.'):'');
+      $('intelModes').querySelectorAll('button').forEach(b=>b.onclick=()=>{
+        const m=b.dataset.mode;
+        if(m!=='manual'&&!state.learning){notify(t('Schalte zuerst „Gewohnheiten lernen“ ein','Turn on “Learn habits” first'));return;}
+        if(m!=='auto'||mode==='auto'){saveConfig({mode:m});return;}
+        sheet(t('Automatik einschalten?','Turn on automatic?'),
+          '<p>'+t('Die App darf dann deinen nächsten Wecker ohne Rückfrage verschieben, aber nur innerhalb dieser Grenzen:','The app may then move your next alarm without asking, but only within these limits:')+'</p><p id="autoLimits"></p>'+
+          '<p>'+t('Bei unsicheren Daten, eigenen Ausnahmen oder nicht lesbarem Kalender gilt immer dein Wochenplan. Jede Anpassung steht auf der Startseite und lässt sich dort zurücknehmen.','With uncertain data, your own exceptions or an unreadable calendar, your weekly schedule always applies. Each change is shown on the home screen and can be undone there.')+'</p>'+
+          '<button class="choice" id="autoConfirm">'+t('Mit diesen Grenzen einschalten','Turn on with these limits')+'</button><button class="choice" id="autoBack">'+t('Grenzen zuerst ändern','Change limits first')+'</button>','panelEl.close()');
+        $('autoLimits').textContent=limitsText(config);
+        $('autoConfirm').onclick=()=>saveConfig({mode:'auto'});
+        $('autoBack').onclick=()=>{intelligencePanel();$('intelLimits').open=true;$('intelLimits').scrollIntoView();};
+      });
+      if(mode==='auto'||s.auto){
+        const d=automaticDecision(state);
+        $('intelAuto').hidden=false;
+        $('intelAutoText').textContent=s.auto?shortDate(s.auto.date)+': '+s.auto.time+t(' statt ',' instead of ')+s.auto.base+' · '+reasonText(s.auto.reason)+'.':
+          shortDate(d.target)+': '+(d.time?t('wird beim Schließen auf ','will change on closing to ')+d.time+t(' gestellt',''):t('bleibt ','stays ')+d.base)+(d.time?'.':'. '+reasonText(d.reason));
+        $('intelUndo').hidden=!autoOpen();
+        if(s.auto)$('intelUndo').textContent=t('Zurück auf ','Back to ')+s.auto.base;
+      }
+      $('intelSuggestion').textContent=mode==='manual'?t('Im manuellen Modus gibt es keine Vorschläge.','No suggestions in manual mode.'):
+        rec.time?t('Übliche Aufstehzeit: ','Usual wake time: ')+rec.time+' · '+(free?reasonText(free):reasonText(rec.profile))+'. '+rec.used+t(' von ',' of ')+rec.count+t(' Beobachtungen passen, Streuung ',' observations fit, spread ')+rec.spread+t(' min. Vertrauen: ',' min. Confidence: ')+levelText(rec.level)+' ('+rec.confidence+'/100).':
+        rec.irregular?reasonText('irregular'):
+        rec.count+t(' von mindestens 3 passenden Beobachtungen.',' of at least 3 matching observations.');
       $('intelStatus').textContent=!x.supported?t('Benötigt Android 9 oder neuer.','Requires Android 9 or later.'):
         x.saveFailed?t('Lerndaten konnten nicht gespeichert werden.','Could not save learning data.'):
-        x.usage?t('Nutzungszugriff erlaubt.','Usage access granted.'):t('Nutzungszugriff fehlt.','Usage access missing.');
+        x.usage?t('Nutzungszugriff erlaubt. ','Usage access granted. ')+(x.enabled?state.rows.length+t(' von 28 Tagen beobachtet.',' of 28 days observed.'):''):t('Nutzungszugriff fehlt.','Usage access missing.');
+      $('intelPermission').hidden=!!x.usage;
       $('intelPermission').disabled=!x.supported;
       $('intelPermission').onclick=()=>bridge.requestUsage();
       $('intelEnabled').checked=!!x.enabled;
       $('intelEnabled').onchange=e=>{
         if(e.target.checked && !x.usage){e.target.checked=false;bridge.requestUsage();return}
         if(!bridge.setLearning(e.target.checked)){e.target.checked=!!x.enabled;notify(t('Speichern fehlgeschlagen','Save failed'));return}
+        automaticDue=true;
         intelligencePanel();
       };
       $('intelRefresh').onclick=intelligencePanel;
-      $('intelCalendarPermission').onclick=()=>bridge.requestCalendar();
-      const select=$('intelCalendar');
-      const none=document.createElement('option');none.value='';none.textContent=t('Nicht verbunden','Not connected');select.append(none);
-      try {
-        for(const c of JSON.parse(bridge.calendars())){
-          const option=document.createElement('option');option.value=c.id;
-          option.textContent=[c.name,c.account].filter(Boolean).join(' · ');
-          select.append(option);
-        }
-      }catch{}
-      select.value=x.calendar||'';
-      $('intelTitle').value=x.title||'Urlaub';
-      $('intelCalendarSave').onclick=()=>{
-        if(!bridge.setCalendar(select.value,$('intelTitle').value)){notify(t('Kalenderwahl konnte nicht gespeichert werden','Could not save calendar'));return}
-        intelligencePanel();
+      $('intelReset').hidden=!x.enabled;
+      $('intelReset').onclick=()=>{
+        sheet(t('Lerndaten löschen?','Delete learning data?'),'<p>'+t('Alle beobachteten Tage werden gelöscht. Weckzeiten, Grenzen und Kalenderwahl bleiben.','All observed days are deleted. Alarm times, limits and calendar selection stay.')+'</p><button class="choice" id="resetConfirm">'+t('Endgültig löschen','Delete permanently')+'</button>','panelEl.close()');
+        $('resetConfirm').onclick=()=>{const ok=bridge.resetLearning();automaticDue=true;intelligencePanel();notify(ok?t('Lerndaten gelöscht','Learning data deleted'):t('Löschen fehlgeschlagen','Delete failed'));};
       };
-      $('intelVacation').textContent=cal.known?(cal.vacation?t('Urlaub morgen erkannt.','Vacation detected tomorrow.'):t('Kein passender Urlaubseintrag für morgen gefunden.','No matching vacation entry tomorrow.')):t('Kalenderstatus unbekannt.','Calendar status unknown.');
-      $('intelSuggestion').textContent=rec.time?
-        t('Erlernte Aufstehzeit: ','Learned wake time: ')+rec.time+' · '+rec.count+t(' Beobachtungen',' observations'):
-        rec.count+t(' von mindestens 3 passenden Beobachtungen.',' of at least 3 matching observations.');
+
+      for(const key of ['work','free'])for(const field of ['earliest','latest','shift']){
+        const input=$('intel_'+key+'_'+field);
+        input.value=config[key][field];
+        input.onchange=()=>{
+          const value={...config[key],[field]:field==='shift'?Number(input.value):input.value};
+          if(I.minute(value.earliest)===null||I.minute(value.latest)===null||value.earliest>value.latest){input.value=config[key][field];notify(t('„Frühestens“ muss vor „Spätestens“ liegen','“Earliest” must be before “Latest”'));return;}
+          saveConfig({[key]:value});
+        };
+      }
+      $('intelFixed').querySelectorAll('button').forEach(b=>b.onclick=()=>saveConfig({fixed:config.fixed.map((v,j)=>j===+b.dataset.day?+!v:v)}));
+      $('intelRelax').checked=config.relax;
+      $('intelRelax').onchange=e=>saveConfig({relax:e.target.checked});
+      $('intelState').value=config.state;
+      $('intelState').onchange=e=>saveConfig({state:e.target.value});
+
+      $('intelCalendarPermission').hidden=!!x.calendarPermission;
+      $('intelCalendarPermission').onclick=()=>bridge.requestCalendar();
+      const calendars=parsed(()=>bridge.calendars());
+      if(Array.isArray(calendars))for(const c of calendars){
+        const label=document.createElement('label'),box=document.createElement('input');
+        label.className='row';label.textContent=[c.name,c.account].filter(Boolean).join(' · ');
+        box.type='checkbox';box.value=c.id;box.checked=!!x.calendars?.includes(c.id);
+        label.append(box);$('intelCalendarList').append(label);
+      }
+      $('intelTitle').value=x.titles?.length?x.titles.join(', '):'Urlaub';
+      $('intelCalendarSave').onclick=()=>{
+        const ids=[...$('intelCalendarList').querySelectorAll('input:checked')].map(b=>b.value);
+        const titles=[...new Set($('intelTitle').value.split(',').map(v=>v.trim()).filter(Boolean))];
+        if(!bridge.setCalendars(JSON.stringify(ids),JSON.stringify(titles))){notify(t('Nicht gespeichert: höchstens 5 Kalender und 5 Titel','Not saved: at most 5 calendars and 5 titles'));return}
+        automaticDue=true;
+        intelligencePanel();notify(t('Kalenderwahl gespeichert','Calendar selection saved'));
+      };
+      const changes=Array.isArray(x.changes)?[...x.changes].reverse():[];
+      for(const c of changes.length?changes:[null]){
+        const p=document.createElement('p');
+        p.textContent=c?shortDate(c.date)+': '+c.from+' → '+c.to+' · '+reasonText(c.reason):t('Noch keine Anpassungen.','No changes yet.');
+        $('intelChanges').append(p);
+      }
+
       $('intelApply').disabled=!rec.time || !canApply();
       $('intelApply').onclick=()=>{
         if(!canApply()){intelligencePanel();return;}
@@ -2517,15 +2781,13 @@ let motion = 0,
         $('intelConfirmText').textContent=t('Weckzeit nur für morgen auf ','Change tomorrow only to ')+rec.time+'?';
         $('intelConfirm').onclick=()=>{
           // Re-read permission and calendar at confirmation, not from stale modal state.
-          const fresh=intelligenceSnapshot();
-          let freshCal={known:false,vacation:false};
-          try{freshCal=JSON.parse(bridge.vacationTomorrow())}catch{}
-          const freshRec=SunriseIntelligence.recommend(fresh.history||[],tomorrowDate,freshCal.vacation===true);
-          if(!canApply()||!fresh.enabled||!fresh.usage||fresh.saveFailed||fresh.calendar!==x.calendar||
-              fresh.title!==x.title||freshCal.known!==cal.known||freshCal.vacation!==cal.vacation||freshRec.time!==rec.time){
+          const fresh=intelligenceSnapshot(),now=intelligenceState(fresh),freshRec=assessDay(now,tomorrowDate);
+          if(!canApply()||!fresh.enabled||!fresh.usage||fresh.saveFailed||now.mode!==mode||now.calendar!==state.calendar||
+              JSON.stringify([fresh.calendars,fresh.titles])!==JSON.stringify([x.calendars,x.titles])||now.freeOn(tomorrowDate)!==free||freshRec.time!==rec.time){
             intelligencePanel();notify(t('Daten geändert. Bitte neu prüfen.','Data changed. Please review again.'));return;
           }
           panelEl.close();
+          dropFutureAuto();
           s.onceDate=tomorrowDate;s.onceTime=rec.time;
           render();flush();render();
           const result=host.state(), requested=+new Date(tomorrowDate+'T'+rec.time+':00');
@@ -2535,14 +2797,21 @@ let motion = 0,
         };
       };
     }
+    // Die Automatik rechnet höchstens alle 15 Minuten, sofort nach geänderten Einstellungen und beim Öffnen der App.
+    let automaticDue=true, automaticAt=0;
+    function automaticWhenIdle(){
+      if(document.hidden||(!automaticDue&&Date.now()-automaticAt<15*60000)||!host.idle()||panelEl.open||demoEl.open)return;
+      automaticDue=false;automaticAt=Date.now();
+      runAutomatic();
+    }
     // Collect only once per local day while the normal UI is idle; retry later if protected.
     let intelligenceDay='';
     function collectIntelligenceWhenIdle(){
       if(!intelligenceBridge()||!host.idle()||panelEl.open||demoEl.open)return;
-      const today=SunriseIntelligence.day(new Date());
+      const today=I.day(new Date());
       if(intelligenceDay===today)return;
       const x=intelligenceSnapshot();
-      if(x.supported!==undefined&&!x.deferred&&!x.saveFailed)intelligenceDay=today;
+      if(x.supported!==undefined&&!x.deferred&&!x.saveFailed){intelligenceDay=today;automaticDue=true;}
     }
     function extraControls() {
       const x = host.extras();
@@ -2623,6 +2892,7 @@ let motion = 0,
           '<button class="choice" onclick="host.diagnostics()">' +
           t('Gerät prüfen', 'Device check') +
           '</button>' +
+          (init.native ? '<button class="choice" onclick="healthPanel()">' + t('Wecker-Gesundheit', 'Alarm health') + '</button>' : '') +
           (init.native
             ? '<button class="choice" onclick="host.update()">' +
               t('Nach Updates suchen', 'Check for updates') +
@@ -2999,7 +3269,7 @@ let motion = 0,
     }
     document.addEventListener('visibilitychange', () => {
       if (document.hidden) { flush(); life.release?.(); lastPaint=-Infinity; }
-      else autoNight();
+      else { autoNight(); automaticDue = true; setTimeout(automaticWhenIdle, 1500); }
     });
     function live() {
       if (host.state().resume) {
@@ -3010,7 +3280,8 @@ let motion = 0,
       synced = stable(draft());
       host.arm(draft());
     }
-    setInterval(()=>{if(!document.hidden)collectIntelligenceWhenIdle()},60000);
+    setInterval(()=>{if(!document.hidden){collectIntelligenceWhenIdle();automaticWhenIdle();}},60000);
+    setTimeout(()=>{if(!document.hidden){collectIntelligenceWhenIdle();automaticWhenIdle();}},5000);
     window.SunriseUI = {
       render,
       notify,

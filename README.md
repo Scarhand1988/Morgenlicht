@@ -93,9 +93,41 @@ Vor dem ersten Nachteinsatz den alten Alarmstatus, die Vollbildberechtigung, den
 Systemalarm bei gesperrtem Display, einen Neustart vor dem Entsperren, Schlummern
 und den Folgetermin auf einem echten Gerät prüfen. Details stehen in Gerätetest.md.
 
-## Sunrise Intelligence (Android-Entwurf)
-Unter **Morgenroutine → Sunrise Intelligence** kannst du optional Nutzungszugriff erlauben und das Lernen extra einschalten. Das Modul wertet bei geöffneter App abgeschlossene Tage aus: längere Entsperrphasen sind ein Hinweis auf die Handynutzungsroutine, keine Schlafmessung. Es speichert maximal 28 Tage zusammengefasste Daten außerhalb des Android-Backups. Bei Deaktivierung oder erkanntem Berechtigungsentzug wird der Lernverlauf gelöscht.
+## Sunrise Intelligence (nur Android)
+Zu finden unter **Morgenroutine → Sunrise Intelligence**. Alles ist freiwillig, bleibt auf dem Gerät und lässt sich jederzeit ausschalten.
 
-Für FamilyWall zuerst in Android den Kalenderzugriff für FamilyWall erlauben und die Termine in den Android-Kalender synchronisieren. Dann in Sunrise Intelligence den richtigen Kalender und den exakten Titel deines ganztägigen Urlaubseintrags wählen (z. B. „Urlaub Luca“). Die App liest nur; sie ändert keine Termine. Bei nicht auflösbarem Kalenderstatus gibt es keine Übernahme aus dieser Verbindung. Ein sichtbarer Termin ist kein Beweis für eine aktuelle FamilyWall-Synchronisation.
+### Drei Modi
+| Modus | Was passiert |
+|---|---|
+| **Manuell** (Vorgabe) | Nur der Wochenplan und deine eigenen Ausnahmen. |
+| **Adaptiv** | Die App schlägt für morgen eine Zeit vor. Sie gilt erst nach deiner Bestätigung. |
+| **Automatisch** | Die App verschiebt den nächsten Wecker selbst, aber nur innerhalb deiner Grenzen und erst, nachdem du Modus und Grenzen bestätigt hast. |
 
-Ab drei passenden Beobachtungen wird eine Aufstehzeit vorgeschlagen. Urlaub verwendet vorläufig die Wochenendbeobachtungen als Näherung. Nur der bestätigte, reguläre Systemalarm für morgen lässt sich nach einer zusätzlichen Bestätigung einmalig ändern; manuelle Ausnahmen, abweichende Systemzeiten und das Weckfenster bleiben geschützt. Eine autonome Verschiebung von Weckzeiten oder ein dauerhafter Hintergrunddienst sind noch nicht Teil dieses Entwurfs.
+Grenzen gibt es getrennt für Arbeitstage und freie Tage: früheste Zeit, späteste Zeit, größte Verschiebung. Montag bis Freitag sind als **feste Weckzeiten** voreingestellt und werden nie verschoben, bis du sie freigibst. Auf Wunsch dürfen sie nur im eigenen Urlaub und an Feiertagen angepasst werden.
+
+Die Automatik ändert nichts bei eigenen Ausnahmen, zu wenigen oder unregelmäßigen Beobachtungen, nicht verlässlich lesbarem Kalender und in der letzten Stunde vor dem Licht. Jede Anpassung steht mit Grund auf der Startseite und im Protokoll. „Zurück auf …“ stellt die alte Zeit wieder her. Beruht eine spätere Zeit auf Urlaub, sieht Android kurz vor dem ursprünglichen Lichtbeginn noch einmal nach: Fehlt der Urlaub dann oder ist der Kalender nicht lesbar, gilt wieder die alte Zeit.
+
+### Lernen
+Ausgewertet werden längere Entsperrphasen abgeschlossener Tage und wann du den Wecker ausgeschaltet hast. Das zeigt Ruhe- und Aktivitätszeiten, **keinen Schlaf**. Ausreißer fallen heraus, neuere Tage zählen mehr, Arbeitstage und freie Tage werden getrennt betrachtet. Einmalige eigene Weckzeiten und Tage nach einem alten Wochenplan zählen nicht, und ein verschobener Wecker kann sich nicht selbst bestätigen. Das Vertrauen (0–100) ist eine Kennzahl aus Anzahl, Streuung und Aktualität, keine Wahrscheinlichkeit.
+
+Gespeichert werden höchstens 28 Tage mit Uhrzeiten, außerhalb des Android-Backups. Keine App-Namen, keine Inhalte, kein Netz. Lernen ausschalten oder den Nutzungszugriff entziehen löscht diese Daten und schaltet die Automatik ab.
+
+### Urlaub und Feiertage
+FamilyWall muss mit dem Android-Kalender synchronisiert sein. Du wählst bis zu fünf Kalender und bis zu fünf genaue Titel ganztägiger Einträge. Mehrtägige, wiederkehrende, geänderte und gelöschte Einträge löst Android auf. Einträge anderer Familienmitglieder zählen nur, wenn sie genauso heißen; nutze dann einen eigenen Titel. Die App liest nur. Landesweite Feiertage berechnet sie offline, wenn du ein Bundesland wählst. Nur örtlich geltende Feiertage fehlen.
+
+### Wecker-Gesundheit
+Ein Tipp auf die Statuszeile der Startseite zeigt, ob Systemalarm, exakte Wecker, Ton, Lautstärke, „Nicht stören“, Hintergrund, Benachrichtigungen, Weckbildschirm und Akku-Optimierung in Ordnung sind, mit direktem Weg in die passende Einstellung. Nach „Stopp erzwingen“ klingelt nichts, bis die App wieder geöffnet wird. Das kann keine App umgehen.
+
+### Grenzen
+- Gelernt und angepasst wird nur, wenn die App geöffnet ist. Es läuft kein dauerhafter Hintergrunddienst.
+- Ob FamilyWall gerade synchronisiert hat, kann Android nicht sagen. Die App erkennt nur eine ausgeschaltete Synchronisation.
+- Frühe Kalendertermine ziehen den Wecker nicht vor. Das ist eine mögliche spätere Funktion.
+
+### Aufbau
+| Datei | Aufgabe |
+|---|---|
+| `sunrise/intelligence.js` | Auswertung, Grenzen, Entscheidung, Feiertage, Gesundheit; ohne Oberfläche, mit Node testbar |
+| `sunrise/plan.js`, `morgenlicht-zeit.js`, `AlarmScheduler.nextFromWeekly` | Die Anpassung steht als `rules.auto` getrennt von „nur an diesem Tag um …“. Seite und Android rechnen gleich. |
+| `IntelligenceStore`, `IntelligenceBridge` | lokale Ablage und Brücke zur Seite |
+| `FamilyCalendar` | liest Urlaubstage |
+| `WakeHistory` | Ausschalten und Schlummern je Morgen, nur bei eingeschaltetem Lernen |

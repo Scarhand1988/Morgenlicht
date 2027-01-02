@@ -588,6 +588,10 @@ public class MainActivity extends Activity {
             AlarmSound.vibrate(MainActivity.this, on);
         }
 
+        /** Datum, dessen automatische Anpassung nachts zurückgenommen wurde. */
+        @JavascriptInterface
+        public String autoReverted() { return AlarmScheduler.autoReverted(MainActivity.this); }
+
         /** Diagnose/Test: gilt auch bei laufendem Licht und ohne Weck-Dienst. */
         @JavascriptInterface
         public boolean updateProtected() { return AlarmScheduler.protectWake(MainActivity.this); }
@@ -704,7 +708,11 @@ public class MainActivity extends Activity {
                             || type == android.media.AudioDeviceInfo.TYPE_BLUETOOTH_SCO
                             || type == android.media.AudioDeviceInfo.TYPE_BLE_HEADSET) bluetooth = true;
                 }
-                return "{\"earlier\":" + earlier + ",\"ownPending\":" + ownPending + ",\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
+                // "Totale Stille" lässt auch Wecker verstummen; "eingeschränkt" bremst Alarme im Hintergrund
+                boolean dndNone = notes.getCurrentInterruptionFilter() == NotificationManager.INTERRUPTION_FILTER_NONE;
+                android.app.ActivityManager activities = getSystemService(android.app.ActivityManager.class);
+                boolean restricted = Build.VERSION.SDK_INT >= 28 && activities != null && activities.isBackgroundRestricted();
+                return "{\"dndNone\":" + dndNone + ",\"backgroundRestricted\":" + restricted + ",\"earlier\":" + earlier + ",\"ownPending\":" + ownPending + ",\"confirmed\":" + confirmed + ",\"channelBlocked\":" + blocked
                         + ",\"appVolume\":" + appVolume + ",\"silent\":" + (appVolume == 0 || AlarmSound.silentMix(asset))
                         + ",\"assetOK\":" + AlarmSound.available(MainActivity.this, asset)
                         + ",\"dnd\":" + (notes.getCurrentInterruptionFilter() != NotificationManager.INTERRUPTION_FILTER_ALL)
@@ -731,6 +739,15 @@ public class MainActivity extends Activity {
                     case "fullscreen":
                         if (Build.VERSION.SDK_INT < 34) return;
                         intent = new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, pkg);
+                        break;
+                    case "sound":
+                        intent = new Intent(Settings.ACTION_SOUND_SETTINGS);
+                        break;
+                    case "dnd":
+                        intent = new Intent(Settings.ACTION_ZEN_MODE_PRIORITY_SETTINGS);
+                        break;
+                    case "app":
+                        intent = new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, pkg);
                         break;
                     case "notifications":
                         intent = new Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)

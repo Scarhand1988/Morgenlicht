@@ -35,8 +35,26 @@
   function localDate(d) {
     return [d.getFullYear(),String(d.getMonth()+1).padStart(2,'0'),String(d.getDate()).padStart(2,'0')].join('-');
   }
-  function rules(s) {
-    return {skip:s.skip, pause:s.pause, onceDate:s.onceDate, onceTime:s.onceTime, holidays:s.holidays || []};
+  /**
+   * Gültige Anpassung der Automatik ({date,time,base,calendar}) oder null. Eigene Ausnahmen für denselben Tag haben
+   * immer Vorrang. `reverted`: Datum, das Android nachts auf die alte Zeit zurückgestellt hat.
+   */
+  function autoRule({s, days, times}, reverted = '', now = new Date()) {
+    const a = s.auto, clock = /^([01]\d|2[0-3]):[0-5]\d$/;
+    if (!a || !/^\d{4}-\d{2}-\d{2}$/.test(a.date) || !clock.test(a.time) || !clock.test(a.base) || a.date === reverted) return null;
+    if (s.skip === a.date || s.pause >= a.date || (s.holidays || []).includes(a.date) || s.onceDate === a.date) return null;
+    const i = (new Date(a.date + 'T12:00:00').getDay() + 6) % 7;
+    if (!days[i]) return null;
+    if (times[i] === a.base) return a;
+    // Wochenplan geändert: Die neue Zeit gilt. Ist sie heute schon vorbei, darf der verschobene Wecker nicht ausfallen.
+    const today = localDate(now), clockNow = now.toTimeString().slice(0, 5);
+    return a.date === today && times[i] <= clockNow && a.time > clockNow ? a : null;
+  }
+  /** Ausnahmen für die Zeitrechnung. `auto` steht getrennt von „nur an diesem Tag um …“, damit beides zugleich gelten kann. */
+  function rules(data, reverted, now) {
+    const s = data.s, a = autoRule(data, reverted, now);
+    return {skip:s.skip, pause:s.pause, onceDate:s.onceDate, onceTime:s.onceTime, holidays:s.holidays || [],
+      ...(a ? {auto:{date:a.date, time:a.time, base:a.base, calendar:!!a.calendar}} : {})};
   }
   function volumeAt(s,end) {
     const weekend = [0,6].includes(new Date(end).getDay());
@@ -55,7 +73,7 @@
       }
     }
     return {
-      rules:rules(data.s), days,
+      rules:rules(data), days,
       times,
       wake: data.times[0],
       lead: data.s.light ? data.s.duration : 0,
@@ -138,7 +156,7 @@
     return Array.from({length: size}, (_, i) =>
       resolve(data, new Date(1970, 0, 1 + i, 12).getTime()).asset);
   }
-  const api = { morningVariation, rules, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
+  const api = { morningVariation, rules, autoRule, localDate, volumeAt, dawnProgress, inWindow, sceneMix, soundCycle, schedule, resolve, paths, sceneTones, places, staged, dawnStart, alpineFrame };
   if (typeof module !== 'undefined') module.exports = api;
   else root.SunrisePlan = api;
 })(globalThis);

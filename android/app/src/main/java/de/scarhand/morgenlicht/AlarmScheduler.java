@@ -34,10 +34,14 @@ final class AlarmScheduler {
     private static final String PREFS = "alarm";
     /** Ton, Lautstärke, Schlummerzeit und Folgetermin für den Wecker ohne Seite (auch vor dem ersten Entsperren). */
     private static final String RING_PREFS = "ring";
-    private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14, CODE_GUARD = 15;
+    private static final int CODE_LIGHT = 11, CODE_RING = 12, CODE_SHOW = 13, CODE_OFF = 14, CODE_GUARD = 15, CODE_RECHECK = 16;
     /** Sicherheitsnetz: so lange nach der Weckzeit prüft ein zweiter Alarm, ob es wirklich klingelt. */
     static final long GUARD_DELAY_MS = 90_000L;
     static final String EXTRA_END = "alarm_end";
+    /** Solange es klingelt, steht immer ein Alarm in spätestens 5 Minuten bereit, falls Android den Weck-Dienst beendet. */
+    private static final long GUARD_RING_MS = 5 * 60_000L;
+    /** So lange vor dem ursprünglichen Lichtbeginn wird ein wegen Urlaub verschobener Wecker noch einmal geprüft. */
+    private static final long RECHECK_MS = 10 * 60_000L;
 
     private AlarmScheduler() {
     }
@@ -53,6 +57,7 @@ final class AlarmScheduler {
             cancelAlarms(context);
             register(context, manager, start, end, now);
             if (start > 0) {
+                WakeHistory.dismissed(context);
                 selectSound(context, end);
                 SharedPreferences ring = ringPrefs(context);
                 int day = java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault()).getDayOfWeek().getValue();
@@ -111,6 +116,115 @@ final class AlarmScheduler {
             boolean exact = Build.VERSION.SDK_INT < Build.VERSION_CODES.S || manager.canScheduleExactAlarms();
             if (exact) manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, start, light);
             else manager.setAlarmClock(new AlarmManager.AlarmClockInfo(start, show), light);
+        }
+        if (start > 0) {
+            try {
+                registerRecheck(context, manager, end, now);
+            } catch (RuntimeException | org.json.JSONException error) {
+                AlarmLog.add(context, "Urlaubsprüfung nicht geplant: " + error, "Vacation check not scheduled: " + error);
+            }
+        }
+    }
+
+    /**
+     * Die Automatik hat diesen Termin wegen eines Urlaubseintrags nach hinten gelegt: kurz vor dem ursprünglichen
+     * Lichtbeginn noch einmal im Kalender nachsehen. Wurde der Urlaub gelöscht, gilt wieder die alte Weckzeit.
+     */
+    private static void registerRecheck(Context context, AlarmManager manager, long end, long now) throws org.json.JSONException {
+        org.json.JSONObject weekly = weekly(context), auto = weeklyRules(context).optJSONObject("auto");
+        if (auto == null || !auto.optBoolean("calendar")) return;
+        long base = autoBase(auto);
+        if (localDay(end) != localDay(base) || end <= base || now >= base - 60_000L) return;
+        long at = Math.max(now + 5_000L, base - Math.max(0, weekly.optInt("lead", 0)) * 60_000L - RECHECK_MS);
+        manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, at, pending(context, CODE_RECHECK, "recheck"));
+    }
+
+    /** Ursprüngliche Weckzeit eines automatisch verschobenen Termins. */
+    private static long autoBase(org.json.JSONObject auto) {
+        int base = minuteOf(auto.optString("base"), -1);
+        if (base < 0) throw new IllegalArgumentException("base");
+        return java.time.LocalDate.parse(auto.optString("date")).atTime(base / 60, base % 60)
+                .atZone(java.time.ZoneId.systemDefault()).toInstant().toEpochMilli();
+    }
+
+    /** Ergebnis der Urlaubsprüfung. Nicht lesbar (gesperrt, Berechtigung entzogen) zählt wie "kein Urlaub". */
+    static synchronized void recheckAuto(Context context) {
+        try {
+            org.json.JSONObject auto = weeklyRules(context).optJSONObject("auto");
+            if (auto == null || !auto.optBoolean("calendar")) return;
+            java.time.LocalDate date = java.time.LocalDate.parse(auto.optString("date"));
+            FamilyCalendar.Days days = unlocked(context) ? IntelligenceStore.days(context, date, date) : null;
+            if (days != null && days.known() && days.vacation.contains(date)) {
+                AlarmLog.add(context, "Urlaub bestätigt, Weckzeit bleibt", "Vacation confirmed, alarm time kept");
+                return;
+            }
+            if (System.currentTimeMillis() < autoBase(auto)) revertAuto(context, auto);
+        } catch (RuntimeException | org.json.JSONException error) {
+            AlarmLog.add(context, "Urlaubsprüfung gescheitert: " + error, "Vacation check failed: " + error);
+        }
+    }
+
+    private static void revertAuto(Context context, org.json.JSONObject auto) throws org.json.JSONException {
+        String date = auto.optString("date"), from = auto.optString("time"), to = auto.optString("base");
+        org.json.JSONObject weekly = withoutAuto(weekly(context));
+        // Die Seite merkt sich den verschobenen Termin noch. autoReverted verhindert, dass sie ihn wieder einsetzt.
+        ringPrefs(context).edit().putString("weekly", weekly.toString()).putString("autoReverted", date).commit();
+        long[] next = nextFromWeekly(context, System.currentTimeMillis());
+        if (next == null) return;
+        long[] after = nextFromWeekly(context, next[1] + 60_000L);
+        ringPrefs(context).edit().putLong("nextStart", after == null ? 0 : after[0])
+                .putLong("nextEnd", after == null ? 0 : after[1]).apply();
+        AlarmLog.add(context, "Urlaub nicht mehr bestätigt, wieder " + to, "Vacation no longer confirmed, back to " + to);
+        logAuto(context, date, from, to, "reverted");
+        schedule(context, next[0], next[1]);
+    }
+
+    private static org.json.JSONObject withoutAuto(org.json.JSONObject weekly) throws org.json.JSONException {
+        org.json.JSONObject rules = weekly.optJSONObject("rules");
+        if (rules != null) rules.remove("auto");
+        return weekly;
+    }
+
+    /** Datum, dessen automatische Anpassung die App nachts zurückgenommen hat (leer: keines). */
+    static String autoReverted(Context context) {
+        return ringPrefs(context).getString("autoReverted", "");
+    }
+
+    /** Protokoll der Automatik: die letzten 30 Anpassungen, neueste zuletzt. */
+    static synchronized void logAuto(Context context, String date, String from, String to, String reason) {
+        if (date == null || !date.matches("\\d{4}-\\d{2}-\\d{2}") || parseTime(from) == null || parseTime(to) == null
+                || reason == null || !reason.matches("[a-z]{1,20}")) return;
+        try {
+            org.json.JSONArray old = autoChanges(context), out = new org.json.JSONArray();
+            for (int i = Math.max(0, old.length() - 29); i < old.length(); i++) out.put(old.get(i));
+            out.put(new org.json.JSONObject().put("at", System.currentTimeMillis()).put("date", date)
+                    .put("from", from).put("to", to).put("reason", reason));
+            ringPrefs(context).edit().putString("autoLog", out.toString()).apply();
+            AlarmLog.add(context, "Automatik " + date + ": " + from + " → " + to, "Automatic " + date + ": " + from + " → " + to);
+        } catch (org.json.JSONException ignored) {
+        }
+    }
+
+    static org.json.JSONArray autoChanges(Context context) {
+        try {
+            return new org.json.JSONArray(ringPrefs(context).getString("autoLog", "[]"));
+        } catch (org.json.JSONException ignored) {
+            return new org.json.JSONArray();
+        }
+    }
+
+    /**
+     * Während des Klingelns regelmäßig aufgerufen: Beendet Android den Weck-Dienst, klingelt dieser Alarm weiter.
+     * Ausschalten und Schlummern melden ihn wie den ersten Sicherheits-Alarm ab.
+     */
+    static synchronized void keepGuard(Context context) {
+        long end = plannedEnd(context), now = System.currentTimeMillis();
+        AlarmManager manager = context.getSystemService(AlarmManager.class);
+        if (manager == null || end <= 0 || end > now) return;
+        try {
+            manager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, now + GUARD_RING_MS, guardIntent(context, end));
+        } catch (RuntimeException error) {
+            AlarmLog.add(context, "Sicherheits-Alarm nicht gestellt: " + error, "Safety alarm not set: " + error);
         }
     }
 
@@ -172,6 +286,12 @@ final class AlarmScheduler {
             text += DateFormat.getTimeFormat(context).format(new Date(start));
         }
 
+        org.json.JSONObject auto = weeklyRules(context).optJSONObject("auto");
+        if (start > 0 && auto != null && java.time.Instant.ofEpochMilli(end).atZone(java.time.ZoneId.systemDefault())
+                .toLocalDate().toString().equals(auto.optString("date"))) {
+            text += (german ? " · Automatik, sonst " : " · automatic, otherwise ") + auto.optString("base");
+        }
+
         PendingIntent open = PendingIntent.getActivity(context, CODE_SHOW,
                 new Intent(context, MainActivity.class), PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent off = PendingIntent.getBroadcast(context, CODE_OFF,
@@ -211,6 +331,7 @@ final class AlarmScheduler {
     }
 
     static synchronized void cancel(Context context) {
+        WakeHistory.dismissed(context);
         AlarmLog.add(context, "Ausgeschaltet, kein Wecker mehr gestellt", "Turned off, no alarm set");
         cancelAlarms(context);
         clear(context);
@@ -333,6 +454,7 @@ final class AlarmScheduler {
         manager.cancel(ring);
         ring.cancel();
         manager.cancel(guardIntent(context, 0));
+        manager.cancel(pending(context, CODE_RECHECK, "recheck"));
     }
 
     private static PendingIntent guardIntent(Context context, long end) {
@@ -403,6 +525,7 @@ final class AlarmScheduler {
         if (!canSnooze(context) || !schedule(context,0,until)) return false;
         SharedPreferences r = ringPrefs(context);
         r.edit().putInt("used",r.getInt("used",0)+1).apply();
+        WakeHistory.snoozed(context);
         return true;
     }
 
@@ -443,7 +566,34 @@ final class AlarmScheduler {
      * days wie in JavaScript (0 = Sonntag). Leer oder null: einmaliger Wecker, keine Wiederholung.
      */
     static void setWeekly(Context context, String json) {
-        ringPrefs(context).edit().putString("weekly", json == null ? "" : json).apply();
+        String value = json == null ? "" : json;
+        try {
+            // Nachts zurückgenommene Anpassung nicht durch eine Seite mit altem Stand wieder einsetzen
+            org.json.JSONObject weekly = new org.json.JSONObject(value), rules = weekly.optJSONObject("rules");
+            org.json.JSONObject auto = rules == null ? null : rules.optJSONObject("auto");
+            if (auto != null && autoReverted(context).equals(auto.optString("date"))) value = withoutAuto(weekly).toString();
+        } catch (org.json.JSONException ignored) {
+        }
+        ringPrefs(context).edit().putString("weekly", value).apply();
+    }
+
+    private static org.json.JSONObject weekly(Context context) {
+        try {
+            return new org.json.JSONObject(ringPrefs(context).getString("weekly", "{}"));
+        } catch (org.json.JSONException ignored) {
+            return new org.json.JSONObject();
+        }
+    }
+
+    /** Ausnahmen des Wochenplans (leer, wenn es keine gibt). */
+    static org.json.JSONObject weeklyRules(Context context) {
+        org.json.JSONObject rules = weekly(context).optJSONObject("rules");
+        return rules == null ? new org.json.JSONObject() : rules;
+    }
+
+    static int minuteOf(String time, int fallback) {
+        int[] hm = parseTime(time);
+        return hm == null ? fallback : hm[0] * 60 + hm[1];
     }
 
     /** Nächste Weckzeit nach {@code after} aus dem Wochenplan, wie nextWake() der Seite; null ohne Wiederholung. */
@@ -471,6 +621,7 @@ final class AlarmScheduler {
                 java.time.LocalDate resume = java.time.LocalDate.parse(pause).plusDays(1);
                 if (resume.isAfter(first)) first = resume;
             }
+            org.json.JSONObject auto = rules.optJSONObject("auto");
             java.util.Set<String> holidays = new java.util.HashSet<>();
             org.json.JSONArray dates = rules.optJSONArray("holidays");
             if (dates != null) for (int i = 0; i < dates.length(); i++) holidays.add(dates.getString(i));
@@ -481,7 +632,9 @@ final class AlarmScheduler {
                 boolean once = key.equals(rules.optString("onceDate")) && parseTime(rules.optString("onceTime")) != null;
                 if (key.equals(rules.optString("skip")) || (!once && (!active[day] || holidays.contains(key)))) continue;
                 String value = times == null ? "" : times.optString(String.valueOf(day), "");
-                int[] hm = parseTime(once ? rules.optString("onceTime") : value);
+                // Anpassung der Automatik: nur an aktiven Tagen, nie gegen eine eigene Ausnahme (wie MorgenlichtZeit.nextWake)
+                String shifted = auto != null && key.equals(auto.optString("date")) ? auto.optString("time") : "";
+                int[] hm = parseTime(once ? rules.optString("onceTime") : parseTime(shifted) != null ? shifted : value);
                 if (hm == null) hm = parseTime(wake);
                 if (hm == null) continue;
                 // Doppelte Stunde bei der Umstellung auf Winterzeit: die erste, wie die Seite (JavaScript Date).

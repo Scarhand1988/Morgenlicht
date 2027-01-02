@@ -48,7 +48,9 @@
       const date = [target.getFullYear(),pad2(target.getMonth()+1),pad2(target.getDate())].join('-');
       const once = date === rules.onceDate && parseTime(rules.onceTime);
       if (date === rules.skip || (!once && holidays.has(date))) continue;
-      const [hour, minute] = once || parseTime(times && times[target.getDay()]) || parseTime(value);
+      // Anpassung der Automatik: gilt nur an aktiven Tagen und nie gegen eine eigene Ausnahme
+      const auto = rules.auto && date === rules.auto.date && parseTime(rules.auto.time);
+      const [hour, minute] = once || auto || parseTime(times && times[target.getDay()]) || parseTime(value);
       target.setHours(hour, minute, 0, 0);
       if (+target > now && (once || !activeDays.length || activeDays.includes(target.getDay()))) return +target;
     }
