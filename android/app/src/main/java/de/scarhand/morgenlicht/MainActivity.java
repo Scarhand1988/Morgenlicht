@@ -107,6 +107,7 @@ public class MainActivity extends Activity {
         }
         return super.onKeyDown(keyCode,event);
     }
+    private ExtrasBridge extras;
     private boolean backInProgress;
     private WebViewAssetLoader loader;
     private ValueCallback<Uri[]> fileCallback;
@@ -208,6 +209,12 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new CalendarBridge(), "MorgenlichtKalender");
         web.addJavascriptInterface(new IntelligenceBridge(this), "MorgenlichtIntelligence");
         web.addJavascriptInterface(new AlarmBridge(), "MorgenlichtAlarm");
+        extras = new ExtrasBridge(this, script -> runOnUiThread(() -> {
+            if (!isFinishing() && !isDestroyed()) web.evaluateJavascript(script, null);
+        }));
+        web.addJavascriptInterface(extras, "MorgenlichtExtras");
+        Extras.restore(this);
+        if (savedInstanceState == null && wantsExtras(getIntent())) extras.openPanel();
         alarmLaunch = savedInstanceState == null && getIntent().hasExtra(AlarmScheduler.EXTRA_PHASE);
         // Vom Wecker geöffnet: Display sofort wach halten, nicht erst, wenn die Seite fertig geladen hat
         alarmAwake = alarmLaunch;
@@ -245,7 +252,7 @@ public class MainActivity extends Activity {
             alarmAwake = true;
             updateKeepScreenOn();
             web.evaluateJavascript("window.morgenlichtAlarmLaunch&&window.morgenlichtAlarmLaunch()", null);
-        }
+        } else if (wantsExtras(intent)) extras.openPanel();
     }
 
     @Override
@@ -446,6 +453,17 @@ public class MainActivity extends Activity {
     }
 
     /** Schnittstelle für die Seite: Systemalarm planen, Zustand der Freigaben melden. */
+    /** Abend-Check angetippt, oder Health Connect fragt, wofür die App Schlafdaten nutzt (steht in den Extras). */
+    private static boolean wantsExtras(Intent intent) {
+        return intent.hasExtra(EveningCheck.EXTRA_OPEN) || "android.intent.action.VIEW_PERMISSION_USAGE".equals(intent.getAction());
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] permissions, int[] results) {
+        super.onRequestPermissionsResult(code, permissions, results);
+        if (extras != null) extras.permissionAnswered();
+    }
+
     private class AlarmBridge {
         @JavascriptInterface
         public void keepAwake(boolean active) {

@@ -14,6 +14,8 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <!-- Schlafdauer aus Health Connect anzeigen: nur lesend, nur nach Zustimmung (ab Android 14) -->
+    <uses-permission android:name="android.permission.health.READ_SLEEP" />
     <!-- Wie ein Wecker: darf direkt fragen, ob die Akku-Optimierung für die App aus sein darf -->
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
 
@@ -37,6 +39,28 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Von Health Connect verlangt: öffnet die App, wenn jemand nach der Verwendung der Schlafdaten fragt -->
+        <activity-alias
+            android:name=".HealthUsage"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Freiwillige Extras: Aufsteh-Kontrolle, Abend-Check, Widget-Knopf -->
+        <receiver android:name=".ExtrasReceiver" android:exported="false" android:directBootAware="true" />
+
+        <receiver android:name=".AlarmWidget" android:exported="false" android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data android:name="android.appwidget.provider" android:resource="@xml/widget_wecker" />
+        </receiver>
 
         <!-- directBootAware: Wecker klingelt auch nach einem Neustart vor dem ersten Entsperren -->
         <receiver android:name=".AlarmReceiver" android:exported="false" android:directBootAware="true" />

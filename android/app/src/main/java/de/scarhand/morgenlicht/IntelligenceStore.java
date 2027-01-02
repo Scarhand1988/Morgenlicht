@@ -20,17 +20,27 @@ final class IntelligenceStore {
     private IntelligenceStore() {
     }
 
-    private static AtomicFile file(Context context) {
-        return new AtomicFile(new File(context.getNoBackupFilesDir(), "sunrise-intelligence.json"));
+    private static final String FILE = "sunrise-intelligence.json";
+
+    private static AtomicFile file(Context context, String name) {
+        return new AtomicFile(new File(context.getNoBackupFilesDir(), name));
     }
 
-    static synchronized JSONObject read(Context context) {
-        try { return new JSONObject(new String(file(context).readFully(), StandardCharsets.UTF_8)); }
+    static JSONObject read(Context context) {
+        return read(context, FILE);
+    }
+
+    static boolean write(Context context, JSONObject data) {
+        return write(context, FILE, data);
+    }
+
+    static synchronized JSONObject read(Context context, String name) {
+        try { return new JSONObject(new String(file(context, name).readFully(), StandardCharsets.UTF_8)); }
         catch (Exception ignored) { return new JSONObject(); }
     }
 
-    static synchronized boolean write(Context context, JSONObject data) {
-        AtomicFile state = file(context);
+    static synchronized boolean write(Context context, String name, JSONObject data) {
+        AtomicFile state = file(context, name);
         FileOutputStream out = null;
         try {
             out = state.startWrite();

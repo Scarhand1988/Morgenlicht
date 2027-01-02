@@ -80,3 +80,18 @@ Der Emulator deckt diese Wege ab, ersetzt aber kein echtes Handy. Reihenfolge ei
 | 9 | Eine Nacht mit ausgeschaltetem Display, Akkustand abends und morgens notieren | Kein auffälliger Unterschied zur Version davor | |
 
 Bei Schritt 8 zur Sicherheit einen zweiten Wecker in der Uhr-App stellen.
+
+## Abnahme Alltag-Extras – auf dem echten Pixel
+
+Immer zuerst einen zweiten Wecker in der Uhr-App stellen.
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 1 | App aktualisieren, Alltag-Extras öffnen | Alles ist aus, die Weckzeit ist unverändert | |
+| 2 | Nachfrage auf 3 min, Wecker auf in 3 Minuten, aufstehen, Handy sperren, nicht antworten | Frage erscheint, 2 Minuten später klingelt es wieder; der nächste Tag bleibt gestellt | |
+| 3 | Wie 2, aber „Ja, ich bin wach“ tippen | Es klingelt nicht mehr | |
+| 4 | Ersten Termin einschalten, für morgen früh einen Testtermin eintragen, Abend-Check auf in 2 Minuten | Hinweis mit Termin und Vorschlag; erst nach Bestätigung zeigt Android die neue Zeit | |
+| 5 | Widget hinzufügen, einmal und dann zweimal auf „Überspringen“ tippen | Ein Tipp ändert nichts, zwei überspringen den nächsten Wecker | |
+| 6 | Frost einschalten, Ort suchen und wählen | Der Ort steht da; bei Frost erscheint der Vorschlag | |
+| 7 | Schlafdaten freigeben (nur mit Uhr oder Schlaf-App) | Die Dauer passt zur anderen App | |
+| 8 | Mit Hue Bridge: verbinden, Raum wählen, testen, dann WLAN aus und Wecker klingeln lassen | Lampen werden heller; ohne WLAN klingelt es trotzdem | |

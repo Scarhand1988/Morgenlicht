@@ -56,6 +56,14 @@
   </div>
 </dialog>
 
+<dialog id="awakeDlg" aria-labelledby="awakeTitle">
+  <h2 id="awakeTitle">Bist du wirklich wach?</h2>
+  <p id="awakeText"></p>
+  <div class="dialog-actions">
+    <button type="button" class="primary" id="awakeYes">Ja, ich bin wach</button>
+  </div>
+</dialog>
+
 <section class="stage" id="stage" hidden aria-label="Sunrise Clock Wecker" tabindex="-1">
   <canvas id="morningCanvas" hidden aria-hidden="true"></canvas>
   <p class="sr-only" id="phase" role="status"></p>
@@ -68,6 +76,7 @@
     <p class="greeting" id="greeting"></p>
     <p class="ring-time" id="ringTime"></p>
     <p class="ring-date" id="ringDate"></p>
+    <p class="next-event" id="nextEvent" hidden></p>
     <p class="snooze-info" id="snoozeInfo" hidden></p>
     <button type="button" class="big snooze" id="snoozeBtn">Schlummern</button>
     <button type="button" class="big awake hold" id="awakeBtn">Aufstehen<small>gedrückt halten</small></button>

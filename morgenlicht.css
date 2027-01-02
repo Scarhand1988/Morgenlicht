@@ -42,6 +42,7 @@ dialog h3{font-size:15px;margin-top:18px}
 .greeting{font:normal 30px Georgia,"Times New Roman",serif}
 .ring-time{font-size:88px;font-weight:250;letter-spacing:-3px;line-height:1.05;font-variant-numeric:tabular-nums}
 .ring-date{font-size:17px;margin-bottom:30px}
+.next-event{font-size:16px;font-weight:600;line-height:1.35;margin-bottom:16px;overflow-wrap:anywhere}
 .snooze-info{font-size:18px;font-weight:600;margin-bottom:14px}
 .big{width:100%;min-height:66px;border-radius:18px;font-size:19px;font-weight:650}
 .snooze{background:#2b1823;color:#fff3e7;border:0}

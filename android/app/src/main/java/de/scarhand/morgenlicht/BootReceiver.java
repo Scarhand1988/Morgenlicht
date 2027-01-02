@@ -21,6 +21,7 @@ public class BootReceiver extends BroadcastReceiver {
         String name = action == null ? "?" : action.substring(action.lastIndexOf('.') + 1);
         AlarmLog.add(context, "System: " + name, "System: " + name);
         AlarmScheduler.restore(context);
+        Extras.restore(context);
         if (Intent.ACTION_MY_PACKAGE_REPLACED.equals(action) && AlarmScheduler.unlocked(context)) {
             context.getSharedPreferences("update", Context.MODE_PRIVATE).edit()
                     .putLong("replaced",Updater.installedVersion(context)).apply();

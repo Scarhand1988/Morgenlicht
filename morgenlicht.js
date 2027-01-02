@@ -15,6 +15,7 @@ let message = '', resumeAvailable = false;
 const stage = $('stage');
 const alarmNative = window.MorgenlichtAlarm || null; // Systemalarm, nur in der Android-App vorhanden
 const calendar = window.MorgenlichtKalender || null; // nur in der Android-App vorhanden
+const extrasNative = window.MorgenlichtExtras || null; // freiwillige Extras, nur in der Android-App vorhanden
 const customFile = $('customFile');
 const confirmDlg = $('confirm');
 const flashDlg = $('flashDlg');
@@ -628,6 +629,7 @@ function updateTexts(run, phase, now) {
     setText('greeting', Z.greeting(now));
     setText('ringTime', time);
     setText('ringDate', fmtDate.format(now));
+    showNextEvent(run, now);
     $('snoozeBtn').hidden = phase === 'snooze' || !canSnooze(run);
     $('snoozeInfo').hidden = phase !== 'snooze';
     if (phase === 'snooze') setText('snoozeInfo', run.preview ? t('Klingelt gleich wieder') : t('Klingelt wieder um ') + fmtTime.format(run.snoozeUntil));
@@ -888,7 +890,18 @@ function finish(reason) {
   stopScreenFallback();
   if (reason === 'awake') fadeStage(); else closeStage();
   updateAudioHint();
-  if (!run.preview && !run.sleepOnly) { clearRun(); planNextAlarm(reason, run); }
+  if (!run.preview && !run.sleepOnly) {
+    clearRun();
+    planNextAlarm(reason, run);
+    // Erst den Folgetermin stellen, dann nachfragen: Scheitert ein Extra, ist der nächste Wecker schon sicher
+    try {
+      if (reason === 'awake') extrasNative?.gotUp();
+      else if (reason === 'off') extrasNative?.dawnOff();
+    } catch {}
+    watchAwake();
+    // Über die Benachrichtigung beendet: Android stellt die Nachfrage erst gleich danach
+    if (reason === 'external') awakeTimer = setTimeout(watchAwake, 3000);
+  }
   const now = Date.now();
   if (run.preview) message = t('Test beendet.');
   else if (run.sleepOnly) message = reason === 'sleepdone' ? t('Einschlaflicht beendet. Gute Nacht!') : t('Einschlaflicht ausgeschaltet.');
@@ -1174,6 +1187,42 @@ function toggleControls(force) {
   if (on) controlsTimer = setTimeout(() => stage.classList.remove('show-controls'), 8000);
 }
 const isAlarmRun = () => !!currentRun && !currentRun.preview && !currentRun.sleepOnly;
+
+/* ---------- Alltag-Extras (nur Android-App) ---------- */
+let awakeTimer;
+/** Ist die App offen, steht die Frage „Bist du wirklich wach?“ auch hier. Gestellt und gewertet wird sie von Android. */
+function watchAwake() {
+  clearTimeout(awakeTimer);
+  const dialog = $('awakeDlg');
+  let state = {};
+  try { state = JSON.parse(extrasNative?.awakeState() || '{}'); } catch {}
+  const now = Date.now(), asking = state.ring > 0 && state.ask <= now;
+  if (asking && !currentRun && !document.hidden) {
+    setText('awakeText', t('Sonst klingelt es um ') + fmtTime.format(state.ring) + '.');
+    if (!dialog.open) dialog.showModal();
+  } else if (dialog.open) dialog.close();
+  if (state.ring > 0 && !document.hidden) awakeTimer = setTimeout(watchAwake, asking ? 2000 : 5000);
+}
+$('awakeDlg').addEventListener('cancel', event => event.preventDefault());
+$('awakeYes').addEventListener('click', () => {
+  try { extrasNative?.awakeYes(); } catch {}
+  watchAwake();
+});
+document.addEventListener('visibilitychange', watchAwake);
+setTimeout(watchAwake, 1000);
+/** Weckbildschirm: „In 2 Std. 10 Min.: 08:30 Zahnarzt“. Leer, wenn ausgeschaltet oder kein Termin. */
+function showNextEvent(run, now) {
+  const minute = Math.floor(now / 60000);
+  if (run.eventMinute === minute) return;
+  run.eventMinute = minute;
+  let event = {};
+  try { event = JSON.parse(extrasNative?.upcoming() || '{}'); } catch {}
+  $('nextEvent').hidden = !event.begin;
+  if (!event.begin) return;
+  const left = Math.max(0, Math.round((event.begin - now) / 60000));
+  setText('nextEvent', t('In ') + (left >= 60 ? Math.floor(left / 60) + t(' Std. ') : '') + left % 60 + t(' Min.') + ': ' +
+    fmtTime.format(event.begin) + ' ' + (event.title || t('(ohne Titel)')));
+}
 
 /* ---------- Ereignisse ---------- */
 /** Nach dem Aufstehen: kurzer Überblick über die Termine von heute (nur in der Android-App) */

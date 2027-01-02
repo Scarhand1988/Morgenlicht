@@ -93,6 +93,24 @@ Vor dem ersten Nachteinsatz den alten Alarmstatus, die Vollbildberechtigung, den
 Systemalarm bei gesperrtem Display, einen Neustart vor dem Entsperren, Schlummern
 und den Folgetermin auf einem echten Gerät prüfen. Details stehen in Gerätetest.md.
 
+## Alltag-Extras (nur Android)
+Zu finden unter **Morgenroutine → Alltag-Extras**. Alles ist ab Werk aus und einzeln schaltbar. Fällt ein Extra aus, klingelt der Wecker trotzdem.
+
+| Extra | Was passiert |
+|---|---|
+| **Bist du wirklich wach?** | 3, 5, 10 oder 15 Minuten nach „Aufstehen“ fragt die App nach. Ohne Antwort klingelt es nach 2 Minuten wieder, höchstens dreimal. |
+| **Erster Termin** | Liegt der erste Termin früh, schlägt die App für den nächsten Morgen eine frühere Weckzeit vor. Gestellt wird sie erst, wenn du sie bestätigst. |
+| **Nächster Termin beim Wecken** | Der Weckbildschirm nennt den nächsten Termin von heute, auch bei gesperrtem Handy. |
+| **Abend-Check** | Ein Hinweis am Abend: Weckzeit, Zeit bis dahin, erster Termin, Frost und ob das Handy lädt. |
+| **Frost** | Bei höchstens 1 °C zwischen 3 und 9 Uhr schlägt der Abend-Check eine frühere Weckzeit vor. |
+| **Widget** | Nächster Wecker auf dem Startbildschirm. „Überspringen“ braucht zwei Tipps. |
+| **Philips Hue** | Ein Raum wird über die Dauer des Sonnenaufgangs heller, direkt über die Bridge im WLAN. |
+| **Schlafdaten** | Zeigt die Schlafdauer aus Health Connect (ab Android 14). |
+
+**Daten:** Kalender und Schlafdaten werden nur gelesen. Schlafdaten speichert die App nicht, und sie ändern keine Weckzeit. Für Frost fragt die App [Open-Meteo](https://open-meteo.com/) (Wetterdaten: CC BY 4.0) mit den Koordinaten des Orts, den du eintippst, nie mit deinem Standort. Der Schlüssel der Hue Bridge bleibt auf dem Gerät und außerhalb des Android-Backups; nach dem Verbinden gilt nur noch das Zertifikat dieser Bridge.
+
+**Grenzen:** Die Hue-Anbindung ist nur mit einer nachgebauten Bridge geprüft (`tests/hue-bruecke.mjs`), nicht mit echten Lampen. Google Home und Matter sind nicht dabei. Google Kalender und FamilyWall liest die App nur, wenn sie mit dem Android-Kalender synchronisiert sind. Open-Meteo ist ohne Konto nur für nicht kommerzielle Nutzung kostenlos.
+
 ## Sunrise Intelligence (nur Android)
 Zu finden unter **Morgenroutine → Sunrise Intelligence**. Alles ist freiwillig, bleibt auf dem Gerät und lässt sich jederzeit ausschalten.
 
@@ -121,7 +139,7 @@ Ein Tipp auf die Statuszeile der Startseite zeigt, ob Systemalarm, exakte Wecker
 ### Grenzen
 - Gelernt und angepasst wird nur, wenn die App geöffnet ist. Es läuft kein dauerhafter Hintergrunddienst.
 - Ob FamilyWall gerade synchronisiert hat, kann Android nicht sagen. Die App erkennt nur eine ausgeschaltete Synchronisation.
-- Frühe Kalendertermine ziehen den Wecker nicht vor. Das ist eine mögliche spätere Funktion.
+- Frühe Kalendertermine berücksichtigt die Automatik nicht. Dafür gibt es den Vorschlag in den Alltag-Extras, der erst nach deiner Bestätigung gilt.
 
 ### Aufbau
 | Datei | Aufgabe |
