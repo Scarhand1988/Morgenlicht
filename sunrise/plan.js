@@ -102,9 +102,10 @@
     return from < to ? hour >= from && hour < to : from !== to && (hour >= from || hour < to);
   }
   function sceneMix(scene, s, end) {
-    let accent = [5,8,3,5,8,9,8,3,8,5][scene];
+    // Zen-Garten und Savanne bekommen Bach und Wind: Die Vogelspuren sind europäische Arten
+    let accent = [5,8,3,5,8,9,8,3,8,8][scene];
     const varied = s.naturalMorning && Number.isFinite(end) && [0,2,3,7,9].includes(scene);
-    if (varied) {
+    if (varied && scene < 7) {
       const d=new Date(end), day=Math.floor(Date.UTC(d.getFullYear(),d.getMonth(),d.getDate())/86400000);
       accent=[2,5,2,5,5,2,5][((day%7)+7)%7];
     }

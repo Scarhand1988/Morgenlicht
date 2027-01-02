@@ -25,12 +25,14 @@ Die Stereo-Dateien unter `sunrise/` verwenden die oben aufgeführten lokalen Auf
 
 | Datei | Mischung |
 |---|---|
-| 10.mp3 | Alpenmorgen mit sanft an- und abschwellendem, synthetischem Bergwind aus `sunrise/8.mp3`, Bachbett und einzelnen Vogelrufen aus der Waldaufnahme |
+| 10.mp3 | Alpenmorgen: erzeugter Bergwind, leiser Bach in der Ferne (bach.wav) und neun einzelne Vogelrufe aus wald.wav mit Nachhall |
 | 11.mp3 | Tropenstrand mit Brandung und heller abgemischten Ausläufern |
-| 12.mp3 | Zauberwald mit Waldvögeln, leisem Wind und vereinzelten Fröschen |
+| 12.mp3 | Zauberwald: versetzte Ausschnitte aus wald.wav, entfernte Rufe aus nachtigall.wav und erzeugtes Blätterrauschen |
 | 13.mp3 | Toskana mit Nachtigall, vereinzelten Waldvögeln und warmer Luftbewegung |
-| 14.mp3 | Über den Wolken mit erzeugtem Wind und entferntem Wasser |
+| 14.mp3 | Über den Wolken: erzeugter Wind mit unregelmäßigen Böen |
 | 15.mp3 | Schweden am See: Fensterregen mit dezentem Kaminfeuer aus [Fire Crackle.wav](https://commons.wikimedia.org/wiki/File:Fire_Crackle.wav), Dma62, CC0 (abgerufen 17.12.2026); EQ, Dynamikbearbeitung und überblendete Wiederholungen |
+
+10, 12, 14, 18 und 19.mp3 wurden am 02.01.2027 neu gemischt: 66 Sekunden, ringförmig berechnet und damit ohne Naht, auf die Lautheit der vorherigen Fassung angeglichen.
 
 Die Weckstufen und der Zusatzalarm nutzen ausschließlich Naturklänge. Die bisherigen eingebauten Melodiedateien wurden entfernt.
 
@@ -40,13 +42,11 @@ Die Fotokulisse der schwedischen Seehütte (`sunrise/6.webp`) wurde mit Bildgene
 
 Die drei KI-generierten Fotokulissen liegen als 7–9.webp vor. Die folgenden Stereomischungen (Sunrise Clock, Filter, Pegelanpassung, Ausschnitte und Überblendungen) stehen unter [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/).
 
-- 18.mp3 · Zen-Garten · Fountainnoise2, Uguisu5707 und Kiefernwind
-- 19.mp3 · Winterhütte · Fire Crackle von Dma62 (CC0, siehe oben) und gedämpfter Kiefernwind
+- 18.mp3 · Zen-Garten · bach.wav, erzeugte Wassertropfen und erzeugter Wind
+- 19.mp3 · Winterhütte · erzeugter Winterwind, dazu leise und gedämpft die frühere Fassung aus Fire Crackle von Dma62 (CC0, siehe oben) und Kiefernwind
 - 20.mp3 · Savanne · Vogelchor aus dem Royal Natal National Park und Kiefernwind
 
 Quellaufnahmen von Wikimedia Commons, abgerufen am 18.12.2026
 
 - [Wind_in_Swedish_pine_forest_at_25_mps.ogg](https://commons.wikimedia.org/wiki/File:Wind_in_Swedish_pine_forest_at_25_mps.ogg) · W.carter · [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/)
-- [Fountainnoise2.ogg](https://commons.wikimedia.org/wiki/File:Fountainnoise2.ogg) · Secretlondon · [CC BY-SA 3.0](https://creativecommons.org/licenses/by-sa/3.0/)
-- [Uguisu5707.ogg](https://commons.wikimedia.org/wiki/File:Uguisu5707.ogg) · Jnn · [CC BY 2.1 JP](https://creativecommons.org/licenses/by/2.1/jp/)
 - [Royal_Natal_National_Park_dawn_chorus_(W1CDR0001146_BD3).ogg](https://commons.wikimedia.org/wiki/File:Royal_Natal_National_Park_dawn_chorus_(W1CDR0001146_BD3).ogg) · David Watts / British Library · [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)
