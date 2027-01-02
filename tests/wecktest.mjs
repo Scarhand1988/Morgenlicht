@@ -471,6 +471,131 @@ try {
   sh(`am broadcast -a ${PKG}.DISMISS -n ${PKG}/.AlarmReceiver`);
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Freitag', systemAlarm, '2027-01-29 05:04');
+  /* ---------- Sunrise Intelligence 2: Automatik, Urlaub, Ausfälle (alles synthetische Testdaten) ---------- */
+  title('Automatik: erst nach ausdrücklicher Zustimmung, dann innerhalb der Grenzen');
+  sh('locksettings clear --old 1234');
+  const openApp = async () => {
+    sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard');
+    sh(`am start -W -n ${PKG}/.MainActivity`);
+    await check('Seite ist bereit', () => page(`!!(window.Sunrise && ${UI}.SunriseUI)`), true, 60);
+  };
+  await setClock('2027-01-28 20:00:00');
+  await settleGoogle();
+  sh(`appops set ${PKG} GET_USAGE_STATS allow`);
+  sh(`pm grant ${PKG} android.permission.READ_CALENDAR`);
+  const calendarUri = 'content://com.android.calendar';
+  sh(`content insert --uri '${calendarUri}/calendars?caller_is_syncadapter=true&account_name=wecktest&account_type=LOCAL' ` +
+    '--bind account_name:s:wecktest --bind account_type:s:LOCAL --bind name:s:wecktest --bind calendar_displayName:s:Wecktest ' +
+    '--bind calendar_color:i:1 --bind calendar_access_level:i:700 --bind ownerAccount:s:wecktest --bind sync_events:i:1 --bind visible:i:1');
+  const calendarId = /_id=(\d+)/.exec(sh(`content query --uri ${calendarUri}/calendars --projection _id --where "account_name='wecktest'"`))[1];
+  /** Ganztägiger Eintrag wie in Android üblich: Mitternacht UTC, Ende ausschließlich */
+  const addEvent = (name, from, until) => sh(`content insert --uri ${calendarUri}/events --bind calendar_id:i:${calendarId} --bind title:s:'${name}' ` +
+    `--bind allDay:i:1 --bind dtstart:l:${Date.parse(from + 'T00:00:00Z')} --bind dtend:l:${Date.parse(until + 'T00:00:00Z')} --bind eventTimezone:s:UTC`);
+  const removeEvents = () => sh(`content delete --uri ${calendarUri}/events --where "calendar_id=${calendarId}"`);
+  await openApp();
+  await check('Lernen eingeschaltet', () => page('MorgenlichtIntelligence.setLearning(true)'), true);
+  const freeDays = ['02', '03', '09', '10', '16', '17', '23', '24'].map((d) => ({ date: '2027-01-' + d, wake: 450, evening: null, active: 30 }));
+  await check('Freie Tage mit Rhythmus 07:30', () => page('MorgenlichtIntelligence.saveHistory(' + JSON.stringify(JSON.stringify(freeDays)) + ')'), true);
+  const configure = (config) => page('MorgenlichtIntelligence.saveConfig(' + JSON.stringify(JSON.stringify(config)) + ')');
+  const limits = { fixed: [1, 1, 1, 1, 1, 0, 0], relax: true, free: { earliest: '05:00', latest: '10:00', shift: 180 } };
+  await check('Grenzen gespeichert', () => configure({ mode: 'adaptive', ...limits }), true);
+  addEvent('Urlaub Familie', '2027-01-29', '2027-02-10');
+  await check('Kalender mit genauem Titel gewählt', () => page(`MorgenlichtIntelligence.setCalendars('["${calendarId}"]','["Urlaub"]')`), true);
+  const vacation = () => page('JSON.stringify(JSON.parse(MorgenlichtIntelligence.vacationDays()).days)');
+  await check('Urlaub anderer mit anderem Titel zählt nicht', vacation, '[]');
+  addEvent('Urlaub', '2027-01-29', '2027-02-02');
+  await check('Mehrtägiger Urlaub: alle vier Tage, Ende ausschließlich', vacation, JSON.stringify(['2027-01-29', '2027-01-30', '2027-01-31', '2027-02-01']));
+  const click = (selector) => page(`${UI}.document.querySelector(${JSON.stringify(selector)}).click()`);
+  const closePanel = () => page(`${UI}.document.getElementById('panel').close()`);
+  await page(`${UI}.intelligencePanel()`);
+  await click('#intelModes [data-mode=auto]');
+  await sleep(1500);
+  await check('Ohne Bestätigung bleibt der Wochenplan', systemAlarm, '2027-01-29 05:04');
+  await click('#autoConfirm');
+  evidence('panel');
+  await closePanel();
+  await check('Urlaub: Automatik weckt um 07:30', systemAlarm, '2027-01-29 07:30');
+  await check('Startseite nennt Zeit und Grund', () => page(`${UI}.document.getElementById('intelLine').textContent`),
+    (v) => /07:30/.test(v) && /05:04/.test(v));
+  evidence('start');
+  await page(`${UI}.intelligencePanel()`);
+  await click('#intelUndo');
+  await closePanel();
+  await check('Zurücknehmen stellt die alte Zeit her', systemAlarm, '2027-01-29 05:04');
+  await sleep(3000);
+  await check('Die Automatik setzt sie nicht wieder ein', systemAlarm, '2027-01-29 05:04');
+
+  title('Android beendet die App, während es klingelt');
+  await lock();
+  await setClock('2027-01-29 05:03:45');
+  await check('Es klingelt', () => sounding() && foreground(), true, 60);
+  await sleep(3000);
+  sh(`kill -9 $(pidof ${PKG})`);
+  await check('App ist beendet', () => sh(`pidof ${PKG} || true`).trim() !== '' || sounding(), false, 10);
+  await setClock('2027-01-29 05:09:30');
+  await check('Der Sicherheitsalarm klingelt weiter', () => sounding() && foreground(), true, 60);
+  sh(`am broadcast -a ${PKG}.DISMISS -n ${PKG}/.AlarmReceiver`);
+  await check('Ton ist aus', sounding, false);
+  await check('Nächster Termin ist Montag', systemAlarm, '2027-02-01 05:04');
+
+  title('Urlaub wird nachts gelöscht: wieder die alte Weckzeit');
+  await setClock('2027-01-29 20:00:00');
+  await openApp();
+  await check('Montag ist noch Urlaub: 07:30', systemAlarm, '2027-02-01 07:30', 60);
+  await lock();
+  removeEvents();
+  await setClock('2027-02-01 04:33:50');
+  await check('Ohne Urlaub wieder 05:04', systemAlarm, '2027-02-01 05:04', 60);
+  await check('Zurücknahme steht im Weckprotokoll', () => /Urlaub nicht mehr bestätigt|no longer confirmed/.test(sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`)), true);
+  await setClock('2027-02-01 05:03:45');
+  await check('Klingelt um 05:04', () => sounding() && foreground(), true, 60);
+  await page("document.getElementById('awakeBtn').click()");
+  await check('Ton ist aus', sounding, false);
+  await check('Dienstag nach Wochenplan, kein zweites Klingeln', systemAlarm, '2027-02-02 05:04');
+
+  title('Urlaub besteht weiter: verschobener Wecker klingelt genau einmal');
+  addEvent('Urlaub', '2027-02-02', '2027-02-03');
+  await setClock('2027-02-01 20:00:00');
+  sh('input keyevent KEYCODE_HOME');
+  await sleep(1500);
+  await openApp();
+  await check('Dienstag 07:30', systemAlarm, '2027-02-02 07:30', 60);
+  await lock();
+  await setClock('2027-02-02 04:33:50');
+  await check('Urlaub bestätigt', () => /Urlaub bestätigt|Vacation confirmed/.test(sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`)), true, 60);
+  await check('Es bleibt bei 07:30', systemAlarm, '2027-02-02 07:30');
+  await setClock('2027-02-02 05:04:30');
+  await check('Zur alten Zeit bleibt es still', sounding, false);
+  await page(`${UI}.exception('once','06:10');${UI}.document.getElementById('panel').close()`);
+  await sleep(2000);
+  await check('Ausnahme für morgen lässt den heutigen Wecker stehen', systemAlarm, '2027-02-02 07:30');
+  await setClock('2027-02-02 07:29:45');
+  await check('Klingelt um 07:30', () => sounding() && foreground(), true, 60);
+  await page("document.getElementById('awakeBtn').click()");
+  await check('Ton ist aus', sounding, false);
+  await check('Eigene Ausnahme gilt morgen', systemAlarm, '2027-02-03 06:10');
+  await page(`${UI}.exception('once','');${UI}.document.getElementById('panel').close()`);
+  await check('Danach wieder Wochenplan', systemAlarm, '2027-02-03 05:04');
+
+  title('Automatik aus, Zeitzone, App-Update');
+  await page(`${UI}.intelligencePanel()`);
+  await click('#intelModes [data-mode=manual]');
+  await closePanel();
+  await check('Manuell: Wochenplan', systemAlarm, '2027-02-03 05:04');
+  sh('cmd alarm set-timezone Europe/London');
+  await check('Andere Zeitzone: 05:04 Ortszeit', systemAlarm, '2027-02-03 06:04', 30);
+  sh('cmd alarm set-timezone Europe/Berlin');
+  await check('Zurück in Berlin: 05:04', systemAlarm, '2027-02-03 05:04', 30);
+  adb('install', '-r', APK);
+  await check('Nach dem App-Update noch gestellt', systemAlarm, '2027-02-03 05:04', 30);
+  await openApp();
+  await check('Einstellungen nach dem Update erhalten', () => page('JSON.parse(MorgenlichtIntelligence.overview()).config.mode'), 'manual');
+  await check('Kalenderwahl nach dem Update erhalten', () => page('JSON.parse(MorgenlichtIntelligence.overview()).titles.join()'), 'Urlaub');
+  await page(`${UI}.healthPanel()`);
+  await check('Gesundheitscheck zeigt alle Punkte', () => page(`${UI}.document.querySelectorAll('#healthList .health').length`), 9);
+  evidence('gesundheit');
+  await closePanel();
+  removeEvents();
 } catch (error) {
   failed++;
   const line = 'FEHLER Abbruch: ' + (error.stack || error);

@@ -62,3 +62,21 @@ Auf dem echten Pixel (kein Emulator) zusätzlich:
 - Eigenen Ton beschädigen ausschließlich im Testgerät/Emulator; Ersatzton und Weckprotokoll prüfen. Pure Light darf weiterhin stumm bleiben.
 - Je 30 Minuten mit und ohne natürlichem Morgen dieselbe Szene bei vergleichbarer Displayhelligkeit testen. Akku-Level, Temperatur, App-PSS (adb shell dumpsys meminfo de.scarhand.morgenlicht) und Batteriestatistik (adb shell dumpsys batterystats de.scarhand.morgenlicht) vor und nach dem Test dokumentieren. Zusätzlich eine Nacht mit ausgeschaltetem Display. Emulatorwerte sind keine realen Pixel-Akkuwerte.
 - Alle zehn Szenen und mindestens zwei lokale Morgen mit verschiedenen Vogelspuren hörbar und optisch prüfen; insbesondere Tonübergänge beim Wiederholen, Bluetooth und reduzierte Bewegung. Erst nach tatsächlichem Hörtest weitere Loop-Nachbearbeitung festlegen.
+
+## Abnahme Sunrise Intelligence 2 – auf dem echten Pixel
+
+Der Emulator deckt diese Wege ab, ersetzt aber kein echtes Handy. Reihenfolge einhalten, Ergebnis rechts eintragen.
+
+| # | Schritt | Erwartung | Ergebnis |
+|---|---|---|---|
+| 1 | App über die bestehende Version aktualisieren | Weckzeit, Profile und Einstellungen sind unverändert | |
+| 2 | Wecker auf in 3 Minuten, Handy sperren | Klingelt, Weckbildschirm erscheint | |
+| 3 | Statuszeile antippen: Wecker-Gesundheit | Alle Punkte grün; jeder „Öffnen“-Knopf führt in die passende Einstellung | |
+| 4 | Lernen einschalten, Nutzungszugriff erlauben, einige Tage normal nutzen | Nach 3 passenden Tagen erscheint ein Rhythmus, der zu deinem Aufstehen passt | |
+| 5 | FamilyWall-Kalender und genauen Urlaubstitel wählen | „Urlaub und Feiertage“ zeigt deinen nächsten Urlaubstag, nicht den der Familie | |
+| 6 | Automatik mit engen Grenzen einschalten (erst wenn 4 stimmt) | Anpassung steht mit Grund auf der Startseite, die Uhr-Anzeige von Android zeigt dieselbe Zeit | |
+| 7 | „Zurück auf …“ antippen | Alte Zeit gilt sofort und bleibt | |
+| 8 | Testurlaub für morgen eintragen, Automatik greifen lassen, Eintrag abends in FamilyWall löschen | Nachts stellt die App auf die alte Zeit zurück (Weckprotokoll: „Urlaub nicht mehr bestätigt“) | |
+| 9 | Eine Nacht mit ausgeschaltetem Display, Akkustand abends und morgens notieren | Kein auffälliger Unterschied zur Version davor | |
+
+Bei Schritt 8 zur Sicherheit einen zweiten Wecker in der Uhr-App stellen.

@@ -58,6 +58,18 @@ public class AlarmService extends Service {
         }
     };
     private final Runnable timeout = this::onTimeout;
+    /** Häufiger als der Abstand des Sicherheits-Alarms, damit er nie auslöst, solange der Dienst lebt. */
+    private static final long GUARD_STEP_MS = 4 * 60_000L;
+    private final Runnable guard = new Runnable() {
+        @Override
+        public void run() {
+            synchronized (AlarmService.class) {
+                if (instance != AlarmService.this) return;
+            }
+            AlarmScheduler.keepGuard(AlarmService.this);
+            handler.postDelayed(this, GUARD_STEP_MS);
+        }
+    };
 
     private final Runnable delayedTone = () -> {
         synchronized (AlarmService.class) {
@@ -88,6 +100,7 @@ public class AlarmService extends Service {
             r.edit().putInt("autoSnoozes", count + 1).apply();
             if (!AlarmScheduler.snooze(this)) AlarmScheduler.followUp(this);
         } else {
+            WakeHistory.unanswered(this);
             r.edit().putInt("autoSnoozes", 0).apply();
             AlarmScheduler.followUp(this);
         }
@@ -151,6 +164,9 @@ public class AlarmService extends Service {
             }
         }
         if (r.getBoolean("vibrate", false)) AlarmSound.vibrate(this, true);
+        WakeHistory.ringing(this, AlarmScheduler.plannedEnd(this));
+        handler.removeCallbacks(guard);
+        handler.post(guard);
         timeoutExtended = false;
         handler.removeCallbacks(timeout);
         handler.postDelayed(timeout, RING_MS);
@@ -240,6 +256,7 @@ public class AlarmService extends Service {
         handler.post(() -> {
             handler.removeCallbacks(timeout);
             handler.removeCallbacks(watchdog);
+            handler.removeCallbacks(guard);
             AlarmSound.vibrate(this, false);
             if (wakeLock != null && wakeLock.isHeld()) wakeLock.release();
             wakeLock = null;
@@ -255,6 +272,7 @@ public class AlarmService extends Service {
         handler.removeCallbacks(safetyTone);
         handler.removeCallbacks(timeout);
         handler.removeCallbacks(watchdog);
+        handler.removeCallbacks(guard);
         synchronized (AlarmService.class) {
             if (instance == this) {
                 instance = null;

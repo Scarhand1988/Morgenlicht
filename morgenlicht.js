@@ -79,6 +79,8 @@ try { routine = JSON.parse(localStorage.getItem(SET_KEY))?.routine || null; } ca
 function nativePlan(){
   try {const p=JSON.parse(alarmNative?.getPlan() || '{}');return Number.isFinite(p.end)?p:{start:0,end:0,failed:!!p.failed}} catch {return {start:0,end:0}}
 }
+/** Datum, dessen automatische Anpassung Android nachts zurückgenommen hat */
+function autoReverted(){try{return alarmNative?.autoReverted?.() || ''}catch{return ''}}
 function armedEnd(){const end=nativePlan().end;return end>Date.now()?end:0}
 function refreshHome(){ui()?.render()}
 function applyRoutine(data, sync=true){
@@ -143,6 +145,15 @@ window.Sunrise={
     refreshHome();
   },
   diagnostics(){void runDiagnostics()},
+  reverted:autoReverted,
+  /** Voraussetzungen für zuverlässiges Wecken; null im Browser */
+  health(){
+    if(!alarmNative)return null;
+    let status={};
+    try{status=JSON.parse(alarmNative.status())}catch{}
+    return frame.contentWindow.SunriseIntelligence.health(status,!!armedEnd());
+  },
+  fix(kind){try{alarmNative?.openSettings(kind)}catch{}},
   history(){alarmNative?.history?.()},
   update(){alarmNative?.checkUpdate?.()},
   extras(){
@@ -216,7 +227,7 @@ const brightness = () => brightnessOn ? Number(brightnessValue) / 100 : 1;
 const dim = rgb => rgb.map(channel => Math.round(channel * brightness()));
 const volume = () => routine && currentRun ? profilePlan.volumeAt(routine.s,currentRun.end) : Number(volumeValue)/100;
 const setText = (id, text) => { const el = $(id); if (el.textContent !== text) el.textContent = text; };
-const settingsNow = () => ({rules:routine ? profilePlan.rules(routine.s) : {},wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
+const settingsNow = () => ({rules:routine ? profilePlan.rules(routine, autoReverted()) : {},wake:wake, days, times:dayTimes, lead:lightOn ? Number(duration) : 0, sleep:Number(sleep)});
 const sleepOnlyMinutes = () => Number(sleep) || SLEEP_ONLY_DEFAULT;
 
 /** Uhrzeit in der Nachtansicht ein- oder ausblenden */
