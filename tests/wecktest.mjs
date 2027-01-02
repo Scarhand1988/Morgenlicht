@@ -180,6 +180,15 @@ async function root() {
   if (sh('id -u').trim() !== '0') throw new Error('Kein Root: Der Wecktest läuft nur auf einem google_apis-Emulator');
 }
 
+/**
+ * „Aufstehen“ erst drücken, wenn der Weckbildschirm da ist. Der Ton läuft über Android und beginnt vorher;
+ * bis dahin gibt es für einen Menschen noch keinen Knopf, und die Seite beachtet den Klick nicht.
+ */
+async function getUp() {
+  await check('Weckbildschirm vor dem Aufstehen', phase, 'ring');
+  await page("document.getElementById('awakeBtn').click()");
+}
+
 /* ---------- Ablauf ---------- */
 await waitForBoot();
 if (sh('getprop ro.kernel.qemu').trim() !== '1' && sh('getprop ro.boot.qemu').trim() !== '1') {
@@ -390,7 +399,7 @@ try {
 
   await check('Nach einer Pause ist die Grenze erreicht',()=>page('alarmNative.canSnooze()'),false);
   title('Aufstehen: Der nächste Tag ist gestellt');
-  await page("document.getElementById('awakeBtn').click()");
+  await getUp();
   await check('Ton ist aus', sounding, false);
   await check('Android weckt am Donnerstag', systemAlarm, '2027-01-14 05:04');
 
@@ -435,7 +444,7 @@ try {
     if(scene===1 || scene===2){
       await setClock(`2027-01-${mornings[index]} 05:03:48`);
       await check('Weckton im Sondermodus',()=>sounding() && foreground(),true,60);
-      await page("document.getElementById('awakeBtn').click()");
+      await getUp();
       if(scene===1) sh('cmd power set-mode 0; dumpsys battery reset');
       if(scene===2) sh('cmd notification set_dnd off');
     } else {
@@ -452,7 +461,7 @@ try {
   await setClock('2027-01-27 05:03:45');
   await check('Ersatzton erklingt',()=>sounding()&&foreground(),true,60);
   await check('Notfallton protokolliert',()=>sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`).includes('Notfall-Ton gestartet')||sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`).includes('Fallback sound started'),true);
-  await page("document.getElementById('awakeBtn').click()");
+  await getUp();
   await check('Ton beendet',sounding,false);
   await page(`${UI}.setScene(0)`);
   await check('Nächster Termin unverändert',systemAlarm,'2027-01-28 05:04');
@@ -549,7 +558,7 @@ try {
   await check('Zurücknahme steht im Weckprotokoll', () => /Urlaub nicht mehr bestätigt|no longer confirmed/.test(sh(`cat /data/user_de/0/${PKG}/shared_prefs/alarm_log.xml`)), true);
   await setClock('2027-02-01 05:03:45');
   await check('Klingelt um 05:04', () => sounding() && foreground(), true, 60);
-  await page("document.getElementById('awakeBtn').click()");
+  await getUp();
   await check('Ton ist aus', sounding, false);
   await check('Dienstag nach Wochenplan, kein zweites Klingeln', systemAlarm, '2027-02-02 05:04');
 
@@ -571,7 +580,7 @@ try {
   await check('Ausnahme für morgen lässt den heutigen Wecker stehen', systemAlarm, '2027-02-02 07:30');
   await setClock('2027-02-02 07:29:45');
   await check('Klingelt um 07:30', () => sounding() && foreground(), true, 60);
-  await page("document.getElementById('awakeBtn').click()");
+  await getUp();
   await check('Ton ist aus', sounding, false);
   await check('Eigene Ausnahme gilt morgen', systemAlarm, '2027-02-03 06:10');
   await page(`${UI}.exception('once','');${UI}.document.getElementById('panel').close()`);
