@@ -160,6 +160,8 @@ window.Sunrise={
   extras(){
     return {snooze,vibrate,canVibrate,agendaOn,calendar:!!calendar,custom:customInfo?.name,install:!!installEvent};
   },
+  /** Dateiname des eigenen Tons; in der App der, den Android wirklich gespeichert hat */
+  customName(){try{return alarmNative?.customName ? alarmNative.customName() : customInfo?.name || ''}catch{return ''}},
   pickAudio(){customFile.click()},
   install(){installEvent?.prompt()},
   change(key,value){

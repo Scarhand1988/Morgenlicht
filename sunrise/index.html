@@ -1324,8 +1324,9 @@
       audition = false,
       layerTimer;
     const labels = tones;
+    const ownTone = () => audioPlan.toneName(host.customName?.());
     function mixName() {
-      if (s.custom) return t('Eigener Weckton','Custom alarm');
+      if (s.custom) return ownTone() || t('Eigener Weckton','Custom alarm');
       return s.shuffle
         ? t('Zufall aus ♥', 'Shuffle ♥')
         : s.mix
@@ -2839,7 +2840,7 @@ let motion = 0,
         (x.calendar ? check('agendaOn', t('Termine am Morgen','Morning agenda')) : '') +
         (intelligenceBridge() ? '<button class="choice" onclick="intelligencePanel()">Sunrise Intelligence</button>' : '') +
         (extrasBridge() ? '<button class="choice" onclick="extrasPanel()">'+t('Alltag-Extras','Everyday extras')+'</button>' : '') +
-        (x.custom ? toggle(t('Eigener Weckton statt Mix','Custom alarm instead of mix'), 'custom') : '') +
+        (x.custom ? toggle(t('Eigener Weckton statt Mix','Custom alarm instead of mix') + (ownTone() ? '<small>' + ownTone() + '</small>' : ''), 'custom') : '') +
         '<button class="choice" onclick="host.pickAudio()">' +
         t('Eigene Audiodatei wählen','Choose audio file') + '</button>' +
         (x.install ? '<button class="choice" onclick="host.install()">' + t('App installieren','Install app') + '</button>' : '');

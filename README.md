@@ -77,6 +77,7 @@ Bewegt wird nur der Weckbildschirm und die Vorschau; Startseite und Kacheln zeig
 Ein eigener Mix, Vibration oder eine ausdrücklich eingestellte Verstärkung des Naturtons können
 auch bei Pure Light aktiv sein. Unter „Morgenroutine“ findest du eigene
 Audiodateien, Kalender, Vibration, Schlummerdauer und Geräteprüfung direkt in V6.
+Ein eigener Ton erscheint dort und auf der Startseite mit seinem Dateinamen.
 „Speichern“ bestätigt das lokale Profil. Änderungen am aktiven Profil gelten
 weiterhin sofort für einen bereits gestellten Android-Wecker.
 Der sanfte Ausklang nach „Aufstehen“ läuft in der geöffneten Oberfläche über die Medienlautstärke.
